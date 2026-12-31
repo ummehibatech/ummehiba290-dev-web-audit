@@ -138,7 +138,7 @@ export default {async fetch(req,env){
  }
  try{
   if(u.pathname==="/"&&req.method==="GET"){
-   const site=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\\/$/,"");
+   const site=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\/$/,"");
    return Response.redirect(site+"/",302);
   }
   await ensureD1Schema(env);
