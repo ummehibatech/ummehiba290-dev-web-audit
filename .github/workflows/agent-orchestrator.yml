@@ -1,20 +1,24 @@
-name: 20-agent outreach orchestrator
+name: Umme Hiba 20-agent orchestrator
 on:
   workflow_dispatch:
   schedule:
     - cron: "0 */2 * * *"
 permissions:
   contents: read
+concurrency:
+  group: umme-hiba-outreach
+  cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - name: Invoke Cloudflare orchestrator
+      - name: Invoke consent-based outreach orchestrator
         env:
           ORCHESTRATOR_URL: ${{ secrets.ORCHESTRATOR_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           test -n "$ORCHESTRATOR_URL" && test -n "$CRON_SECRET"
-          curl --fail-with-body --retry 3 --retry-delay 5 --request POST "$ORCHESTRATOR_URL/api/outreach/run" \
+          curl --fail-with-body --retry 2 --retry-delay 10 --max-time 2400 --request POST "$ORCHESTRATOR_URL/api/outreach/run" \
             --header "Authorization: Bearer $CRON_SECRET" \
             --header "Content-Type: application/json"
