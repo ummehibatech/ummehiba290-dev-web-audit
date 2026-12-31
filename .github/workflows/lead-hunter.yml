@@ -30,8 +30,3 @@ jobs:
           echo "SITE_URL=$(trim "${SITE_URL_INPUT}")" >> "$GITHUB_ENV"
       - name: Send opt-in outreach
         run: node scripts/send-opt-in-outreach.mjs
-        env:
-          RESEND_API_KEY: ${{ env.RESEND_API_KEY }}
-          OUTREACH_FROM: ${{ env.OUTREACH_FROM }}
-          OUTREACH_REPLY_TO: ${{ env.OUTREACH_REPLY_TO }}
-          SITE_URL: ${{ env.SITE_URL }}
