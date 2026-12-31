@@ -75,3 +75,17 @@ Verify the sending domain in Resend and publish the exact SPF, DKIM, and DMARC r
 
 ### Production limitations
 This code is committed but not deployed or runtime-tested. You must provision D1, set secrets, configure Cloudflare Email Routing, verify Resend DNS, and supply valid Discord webhooks and Polygon settings. Gemini 1.5 Flash may not be available to every API project; set GEMINI_MODEL to a model enabled for your key. PageSpeed score is sourced from the prospect record; this version does not fetch a fresh PageSpeed score during each outreach run. Generated fixes are emailed as reviewable suggestions and must be tested in staging; they are not remotely deployed to customer websites. The QR image service is external. Review webhook authenticity, payment transaction race handling, privacy, and security before live use.
+
+## Official corporate identity and email compliance
+
+Company: Umme Hiba AI & Software Engineering
+Tagline: Software engineering and AI automation for ambitious businesses.
+Registered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom.
+
+The public landing page, audit report header, payment confirmation and generated optimization package use this identity. The payment panel displays the UK Registered Tech Agency trust label.
+
+Outbound prospect emails append a fixed sender signature and physical postal address after Gemini generation. Set `UNSUBSCRIBE_URL` to the public unsubscribe page (`https://audit.ummehibatech.com/unsubscribe.html`) and configure Resend's verified sending domain. The page submits an opt-out to `/api/unsubscribe`, which records the address in the D1 `unsubscribes` table; Agent 08 checks that table before dispatch. The sending Worker adds List-Unsubscribe headers when `UNSUBSCRIBE_URL` is configured.
+
+Inbound replies append the company signature and London office address. Payment fulfillment email and generated deliverables include the company header and signature.
+
+Compliance note: this provides several CAN-SPAM-style elements (accurate identity, postal address, and opt-out path), but it is not a legal certification. Confirm the opt-out route is reachable through the deployed domain/Worker, process opt-outs promptly, use accurate sender/subject information, and obtain legal review for the jurisdictions and recipient types you contact. SPF, DKIM and DMARC must be published in DNS using the records supplied by Resend; do not add forged authentication headers.
