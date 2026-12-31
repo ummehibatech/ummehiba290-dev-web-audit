@@ -1,9 +1,6 @@
 name = "velocity-audit"
 compatibility_date = "2026-12-31"
 pages_build_output_dir = "./public"
-[[kv_namespaces]]
-binding = "AUDIT_KV"
-id = "REPLACE_WITH_KV_ID"
 [vars]
 GEMINI_MODEL = "gemini-2.5-flash"
 PRICE_USD = "199"
