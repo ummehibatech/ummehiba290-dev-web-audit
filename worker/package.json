@@ -1,0 +1,14 @@
+{
+  "name": "ummehiba290web-audit-worker",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Cloudflare Worker backend for Umme Hiba website audit",
+  "scripts": {
+    "build": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
