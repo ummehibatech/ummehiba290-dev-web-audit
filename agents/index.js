@@ -93,10 +93,8 @@ export const Agent07Sender=async(c,lead,msg)=>{
  const payload={from:String(c.env.OUTREACH_FROM||"Umme Hiba Tech <onboarding@resend.dev>").trim(),to:[recipient],subject:String(msg?.subject||"Website performance opportunity"),text:String(msg?.body||"")+"\n\nBest regards,\nTechnical Audit Team | Umme Hiba\nSoftware engineering and AI automation for ambitious businesses.\nRegistered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK\n[Unsubscribe from speed audits] "+(c.env.UNSUBSCRIBE_URL||"https://audit.ummehibatech.com/unsubscribe.html"),...(c.env.OUTREACH_REPLY_TO?{reply_to:c.env.OUTREACH_REPLY_TO}:{}),headers:c.env.UNSUBSCRIBE_URL?{"List-Unsubscribe":"<"+c.env.UNSUBSCRIBE_URL+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}:{}};
  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+c.env.RESEND_API_KEY,"content-type":"application/json","Idempotency-Key":"ummehiba-"+lead.domain},body:JSON.stringify(payload)});
  const responseBody=await response.text();
- if(!response.ok){
-  let detail=responseBody;
-  try{detail=JSON.stringify(JSON.parse(responseBody))}catch{}
-  throw Error("Resend HTTP "+response.status+" response: "+(detail||"<empty response body>").slice(0,1500));
+ if(response.status!==200&&response.status!==201){
+  throw Error("Resend HTTP "+response.status+" response: "+(responseBody||"<empty response body>").slice(0,1500));
  }
  let result;
  try{result=JSON.parse(responseBody)}catch{throw Error("Resend returned HTTP "+response.status+" with an invalid JSON response")}
