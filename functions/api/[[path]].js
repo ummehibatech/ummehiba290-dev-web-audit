@@ -22,6 +22,7 @@ export async function onRequest({request, env}) {
   const upstream = new URL(incoming.pathname + incoming.search, workerOrigin.origin);
   const headers = new Headers(request.headers);
   headers.set("x-forwarded-host", incoming.host);
+  headers.set("x-pages-proxy-secret", String(env.WORKER_PROXY_SECRET || ""));
   headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
 
   let upstreamRequest;
