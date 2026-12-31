@@ -139,7 +139,7 @@ async function verifyPayment(req,env){
  const rawToken=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
  const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(rawToken))),b=>b.toString(16).padStart(2,"0")).join("");
  await env.DB.prepare("INSERT INTO delivery_tokens(token_hash,audit_id,package_text,expires_at) VALUES(?,?,?,datetime('now','+7 days'))").bind(tokenHash,auditId,packageText).run();
- const downloadUrl=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\\/$/,"")+"/api/delivery/download?token="+rawToken;
+ const siteBase=String(env.SITE_URL||"https://ummehibatech.pages.dev");const downloadUrl=(siteBase.endsWith("/")?siteBase.slice(0,-1):siteBase)+"/api/delivery/download?token="+rawToken;
  const receipt="PAYMENT RECEIPT — NOT A VAT INVOICE\\nSupplier trading name: Umme Hiba & Partners\\nCorrespondence address: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\\nReference: "+auditId+"\\nDate: "+new Date().toISOString().slice(0,10)+"\\nService: Executive Engineering Package\\nAmount received: 199 USDT (BSC BEP-20), agreed USD price $199\\nTransaction: "+txHash+"\\nVAT: This receipt does not state a VAT registration number or VAT amount and is not a statutory VAT invoice.";
  if(email){
   if(!env.RESEND_API_KEY)throw Error("Payment confirmed but RESEND_API_KEY is not configured for delivery");
