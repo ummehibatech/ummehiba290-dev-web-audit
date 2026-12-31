@@ -32,17 +32,17 @@ export async function handleInbound(req,env){
   const prompt="Write a concise executive proposal email for Umme Hiba & Partners. The prospect domain is "+domain+". Their message is: "+text+". Include a practical scope breakdown for custom portal development, booking systems or priority engineering as applicable; discovery and confirmation milestones; deliverables; a realistic indicative timeline explicitly subject to discovery; review, QA and handover; standard delivery range $1,800–$3,000 USD or priority sprint range $2,250–$3,750 USD (choose the range based on whether priority/sprint was requested). Do not promise outcomes, invent a fixed delivery date, or imply work starts before written scope approval. Say the linked BSC USDT payment details are an indicative retainer starting amount only and payment should be made only after both parties approve the scope and retainer in writing. Return plain text only, no fabricated client details.";
   try{answer=await gemini(env,prompt)}catch{answer="Thank you for outlining your enterprise requirements. We can scope a bespoke solution with discovery, architecture, implementation, QA and handover. Indicative standard delivery is $1,800–$3,000 USD; priority sprint delivery is $2,250–$3,750 USD. Timeline and milestones depend on discovery and written scope approval. A member of our engineering team will confirm the deliverables and retainer before any payment is due."}
   subject="Executive engineering proposal for "+domain;
-  answer+="\\n\\nIndicative BSC USDT retainer details (starting amount $"+retainer+"; please do not pay until the scope and retainer are confirmed in writing): "+paymentUrl;
+  answer+="\n\nIndicative BSC USDT retainer details (starting amount $"+retainer+"; please do not pay until the scope and retainer are confirmed in writing): "+paymentUrl;
   const hook=env.DISCORD_DEALS_URL;
   if(hook){
-   const r=await fetch(hook,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({embeds:[{title:"🔥 HIGH-TICKET ENTERPRISE INQUIRY",description:"New enterprise opportunity from "+domain,color:15158332,fields:[{name:"Sender",value:sender,inline:true},{name:"Indicative scope",value:priority?"Priority sprint · $2,250–$3,750":"Standard delivery · $1,800–$3,000",inline:true},{name:"Message excerpt",value:text.slice(0,900),inline:false}],timestamp:new Date().toISOString()}],allowed_mentions:{parse:[]}})});
+   const r=await fetch(hook,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({embeds:[{title:"🔥 HIGH-TICKET ENTERPRISE INQUIRY",description:"🔥 HIGH-TICKET ENTERPRISE INQUIRY from "+domain,color:15158332,fields:[{name:"Sender",value:sender,inline:true},{name:"Indicative scope",value:priority?"Priority sprint · $2,250–$3,750":"Standard delivery · $1,800–$3,000",inline:true},{name:"Message excerpt",value:text.slice(0,900),inline:false}],timestamp:new Date().toISOString()}],allowed_mentions:{parse:[]}})});
    if(!r.ok)throw Error("Discord deals alert failed: "+r.status);
   }
  }else{
   subject="Re: your Umme Hiba website audit";
   answer=await gemini(env,"You are the polite customer support representative for Umme Hiba & Partners, senior systems and web performance engineering in London. Answer honestly and briefly. Explain website speed fixes are scoped after review and never guarantee a score. The standard diagnostic package is $199 USDT on BSC BEP-20. Payment details: "+(env.SITE_URL||"https://ummehibatech.pages.dev")+"/api/payment/details. Do not claim payment received. Do not add a signature. Customer message: "+text);
  }
- const signed=answer+"\\n\\nBest regards,\\nTechnical Audit Team | Umme Hiba & Partners\\n71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom";
+ const signed=answer+"\n\nBest regards,\nTechnical Audit Team | Umme Hiba & Partners\n71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom";
  await send(env,sender,subject,signed);
  return json({status:"replied",type:highTicket?"enterprise_proposal":"support"});
 }
