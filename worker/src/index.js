@@ -1,7 +1,52 @@
-import {ScoutAgent,ValidatorAgent,AuditorAgent,FilterAgent,DedupAgent,CopywriterAgent,SenderAgent,agents} from "../../agents/index.js";
+import {ALL_AGENTS,Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent06Copywriter,Agent07Sender,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent13Jitter,Agent14BatchSizer,Agent15PaymentWatcher,Agent16FixEngine,Agent17Delivery,Agent18Discord,Agent19Retry,Agent20DeliveryCheck} from "../../agents/index.js";
+import {handleInbound} from "./reply.js";
 const json=(x,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{"content-type":"application/json","cache-control":"no-store"}});
-const retry=async fn=>{let e;for(let i=0;i<3;i++){try{return await fn()}catch(x){e=x;await new Promise(r=>setTimeout(r,300*2**i))}}throw e};
-async function outreach(env){if(!env.RESEND_API_KEY||!env.OUTREACH_FROM||!env.SITE_URL)throw Error("Missing Resend/SITE_URL configuration");let leads=await ScoutAgent(env.DB);leads=await ValidatorAgent(leads);leads=await AuditorAgent(leads);leads=await FilterAgent(leads);leads=await DedupAgent(env.DB,leads);leads=leads.slice(0,3);if(leads.length!==3)return json({error:"Not enough eligible, consented, low-score, never-contacted domains. No emails sent.",eligible:leads.length,required:3},409);
-const sent=[];for(const lead of leads){const claim=await env.DB.prepare("INSERT OR IGNORE INTO outreach_claims(domain) VALUES(?)").bind(lead.domain).run();if(!claim.meta.changes)throw Error("Domain was already claimed: "+lead.domain);try{const html=await retry(()=>CopywriterAgent(env,lead));const result=await retry(()=>SenderAgent(env,lead,html,"velocity-"+lead.domain));await env.DB.prepare("INSERT INTO contacted_leads(domain,email,score,sent_at) VALUES(?,?,?,date('now'))").bind(lead.domain,lead.email,lead.score).run();sent.push({domain:lead.domain,id:result.id})}catch(e){throw Error("Send failed for reserved domain "+lead.domain+"; it will not be retried to avoid duplicate outreach. "+e.message)}}return json({status:"sent",count:sent.length,sent})}
-async function rpc(env,method,params){const r=await fetch(env.POLYGON_RPC_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});if(!r.ok)throw Error("Polygon RPC unavailable");const d=await r.json();if(d.error)throw Error("Polygon RPC error");return d.result}
-export default {async fetch(req,env){const u=new URL(req.url);try{if(u.pathname==="/api/outreach/run"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return outreach(env)}if(u.pathname==="/api/payment/details"&&req.method==="GET"){if(!env.POLYGON_RECEIVER)return json({error:"Set POLYGON_RECEIVER first"},503);const amount=env.PRICE_USD||"199";const uri="ethereum:"+env.POLYGON_RECEIVER;return json({network:"Polygon",amount,token:"USDT",address:env.POLYGON_RECEIVER,qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=240x240&data="+encodeURIComponent(uri)})}if(u.pathname==="/api/payment/verify"&&req.method==="POST"){const {auditId,txHash}=await req.json();if(!auditId||!/^0x[0-9a-fA-F]{64}$/.test(txHash||""))return json({error:"Invalid payment data"},400);const prior=await env.DB.prepare("SELECT tx_hash FROM payments WHERE tx_hash=?").bind(txHash).first();if(prior)return json({error:"Transaction already used"},409);const receipt=await retry(()=>rpc(env,"eth_getTransactionReceipt",[txHash]));if(!receipt||receipt.status!=="0x1")return json({status:"pending"});const head=BigInt(await rpc(env,"eth_blockNumber",[]));if(head-BigInt(receipt.blockNumber)<12n)return json({status:"pending",message:"Waiting for confirmations"});const recipient="0x"+env.POLYGON_RECEIVER.replace(/^0x/,"").toLowerCase().padStart(64,"0");const topic="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";const contract=(env.USDT_POLYGON_CONTRACT||"").toLowerCase();const valid=(receipt.logs||[]).some(l=>l.address?.toLowerCase()===contract&&l.topics?.[0]===topic&&l.topics?.[2]?.toLowerCase()===recipient&&BigInt(l.data)===(BigInt(env.PRICE_USD||"199")*1000000n));if(!valid)return json({error:"No exact $199 USDT transfer to configured wallet"},402);await env.DB.prepare("INSERT INTO payments(tx_hash,audit_id,amount,status) VALUES(?,?,?,'confirmed')").bind(txHash,auditId,env.PRICE_USD||"199").run();const packageData=await retry(async()=>{const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-2.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Generate a safe, reviewable website speed optimization package as JSON. Do not deploy to production. Audit id: "+auditId}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed");return r.json()});return json({status:"confirmed",fulfillment:packageData})}return json({error:"Not found"},404)}catch(e){return json({error:e.message||"Internal error"},500)}},async scheduled(event,env,ctx){ctx.waitUntil(outreach(env))}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function gemini(env,prompt){const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed "+r.status);return (await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||""}
+async function outreach(env){
+ const c={env,leads:[]};for(const fn of [Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent14BatchSizer])await fn(c);
+ if(c.leads.length!==3){await Agent18Discord(c,"Umme Hiba run skipped: "+c.leads.length+" eligible, opted-in, never-contacted prospects; exactly 3 required.","DISCORD_ERROR_URL");return json({error:"Exactly 3 eligible prospects are not available; no emails sent.",eligible:c.leads.length,required:3},409)}
+ const sent=[];
+ for(let i=0;i<3;i++){
+  const lead=c.leads[i];
+  const claim=await env.DB.prepare("INSERT OR IGNORE INTO outreach_claims(domain) VALUES(?)").bind(lead.domain).run();
+  if(!claim.meta.changes)throw Error("Zero-Dup claim rejected "+lead.domain);
+  try{
+   const msg=await Agent19Retry(()=>Agent06Copywriter(c,{...lead}));
+   const result=await Agent19Retry(()=>Agent07Sender(c,lead,msg));await Agent20DeliveryCheck(result);
+   await env.DB.prepare("INSERT INTO contacted_leads(domain,email,score,status,sent_at) VALUES(?,?,?,'sent',datetime('now'))").bind(lead.domain,lead.email,lead.score).run();
+   sent.push({domain:lead.domain,id:result.id});
+  }catch(e){await Agent18Discord(c,"Umme Hiba send error for "+lead.domain+": "+e.message,"DISCORD_ERROR_URL");throw e}
+  if(i<2){await Agent13Jitter(c);await sleep(c.pauseMs)}
+ }
+ await Agent18Discord(c,"🚀 Umme Hiba run complete: 3 new sites audited, 3 personalized emails sent with paced delivery.");
+ return json({status:"sent",count:sent.length,sent,agentsWired:ALL_AGENTS.length});
+}
+async function rpc(env,method,params){const r=await fetch(env.POLYGON_RPC_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});if(!r.ok)throw Error("Polygon RPC unavailable");const j=await r.json();if(j.error)throw Error("Polygon RPC error");return j.result}
+async function verifyPayment(req,env){
+ const {auditId,txHash,domain,email}=await req.json();if(!auditId||!/^0x[0-9a-fA-F]{64}$/.test(txHash||""))return json({error:"Invalid payment data"},400);
+ const prior=await env.DB.prepare("SELECT tx_hash FROM payments WHERE tx_hash=?").bind(txHash).first();if(prior)return json({error:"Transaction already used"},409);
+ const receipt=await Agent19Retry(()=>rpc(env,"eth_getTransactionReceipt",[txHash]));if(!receipt||receipt.status!=="0x1")return json({status:"pending"});
+ const head=BigInt(await rpc(env,"eth_blockNumber",[]));if(head-BigInt(receipt.blockNumber)<12n)return json({status:"pending",message:"Waiting for confirmations"});
+ const recipient="0x"+env.POLYGON_RECEIVER.replace(/^0x/,"").toLowerCase().padStart(64,"0");
+ const topic="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+ const contract=(env.USDT_POLYGON_CONTRACT||"").toLowerCase();
+ const valid=(receipt.logs||[]).some(l=>l.address?.toLowerCase()===contract&&l.topics?.[0]===topic&&l.topics?.[2]?.toLowerCase()===recipient&&BigInt(l.data)===(BigInt(env.PRICE_USD||"199")*1000000n));
+ if(!valid)return json({error:"No exact $199 USDT transfer to configured wallet"},402);
+ try{await env.DB.prepare("INSERT INTO payments(tx_hash,audit_id,domain,email,amount,status) VALUES(?,?,?,?,?,'confirmed')").bind(txHash,auditId,domain||"",email||"",env.PRICE_USD||"199").run()}catch{return json({error:"Transaction already recorded"},409)}
+ await Agent15PaymentWatcher({env});await Agent16FixEngine({env});await Agent17Delivery({env});
+ const packageText=await Agent19Retry(()=>gemini(env,"Create a custom, reviewable website speed optimization package for "+(domain||auditId)+". Return plain text containing suggested .htaccess rules, safe minified CSS/JS examples, and asset configuration. Never invent access to the site, never include destructive rules, and label all code as staging-reviewed before deployment."));
+ if(email){const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.OUTREACH_FROM,to:[email],subject:"Your Umme Hiba speed optimization package",text:"Thank you for your payment. Your generated, reviewable package is below. Please test in staging before production.\n\n"+packageText})});if(!r.ok)throw Error("Fulfillment email failed "+r.status);await Agent20DeliveryCheck(await r.json())}
+ await Agent18Discord({env},"💰 DEAL LOCKED! $199 USDT received from "+(domain||auditId)+" | fulfillment email dispatched","DISCORD_DEALS_URL");
+ return json({status:"confirmed",delivery:email?"emailed":"generated",package:email?undefined:packageText});
+}
+export default {async fetch(req,env){
+ const u=new URL(req.url);
+ try{
+  if(u.pathname==="/api/outreach/run"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await outreach(env)}
+  if(u.pathname==="/api/inbound/reply"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.INBOUND_WEBHOOK_SECRET)return json({error:"Unauthorized"},401);return await handleInbound(req,env)}
+  if(u.pathname==="/api/payment/details"&&req.method==="GET"){if(!env.POLYGON_RECEIVER)return json({error:"POLYGON_RECEIVER not configured"},503);const uri="ethereum:"+env.POLYGON_RECEIVER+"@137";return json({network:"Polygon",token:"USDT",amount:env.PRICE_USD||"199",address:env.POLYGON_RECEIVER,qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=260x260&data="+encodeURIComponent(uri)})}
+  if(u.pathname==="/api/payment/verify"&&req.method==="POST")return await verifyPayment(req,env);
+  return json({error:"Not found"},404)
+ }catch(e){await Agent18Discord({env},"Umme Hiba auto-healer: "+String(e.message||e).slice(0,1200),"DISCORD_ERROR_URL").catch(()=>{});return json({error:e.message||"Internal error"},500)}
+},async scheduled(event,env,ctx){ctx.waitUntil(outreach(env))}};
