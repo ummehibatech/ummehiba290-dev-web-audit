@@ -186,8 +186,13 @@ $("verify").addEventListener("click", async () => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Payment verification failed.");
     $("pay-status").textContent = data.status === "confirmed"
-      ? "Payment confirmed. Your package has been generated" + (data.delivery === "emailed" ? " and sent to your work email." : ".")
+      ? "Payment confirmed. Your package is ready" + (data.delivery === "emailed" ? " and has also been emailed." : ".")
       : (data.message || "Transaction is awaiting sufficient confirmations.");
+    if (data.status === "confirmed" && data.downloadUrl) {
+      const download = $("download-package");
+      download.href = data.downloadUrl;
+      download.hidden = false;
+    }
     if (data.package) {
       const packageText = document.createElement("pre");
       packageText.className = "mt-3 whitespace-pre-wrap break-words text-[11px] leading-5 text-zinc-300 max-h-64 overflow-auto";
