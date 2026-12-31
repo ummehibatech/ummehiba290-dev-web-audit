@@ -129,7 +129,7 @@ export default {async fetch(req,env){
    let bsc_rpc=false;
    const tablesQuery=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
    const tableNames=(tablesQuery.results||[]).map(r=>r.name);
-   const required=["contacted_leads","deals","payments","outreach_claims","prospects","agent_events","unsubscribes","inbound_messages"];
+   const required=["contacted_leads","deals","payments","outreach_claims","prospects","agent_events","unsubscribes","inbound_messages","audit_requests"];
    const missing=required.filter(name=>!tableNames.includes(name));
    const d1Status=missing.length===0;
    const d1Details={tables:tableNames,missing};
