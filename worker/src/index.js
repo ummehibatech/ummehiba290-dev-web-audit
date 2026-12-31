@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS agent_events (id INTEGER PRIMARY KEY AUTOINCREMENT,ag
 
 CREATE TABLE IF NOT EXISTS unsubscribes (email TEXT PRIMARY KEY,created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS inbound_messages (message_id TEXT PRIMARY KEY,email TEXT NOT NULL,domain TEXT,received_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS audit_requests (audit_id TEXT PRIMARY KEY,domain TEXT NOT NULL,name TEXT,email TEXT,performance_score INTEGER,metrics_json TEXT NOT NULL,marketing_consent INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT (datetime('now')));
 `;
 async function ensureD1Schema(env){
  if(!env.DB)throw Error("D1 binding env.DB is not configured");
@@ -31,6 +32,44 @@ async function ensureD1Schema(env){
  }
  await env.DB.exec("CREATE INDEX IF NOT EXISTS idx_agent_events_created_at ON agent_events(created_at)");
 }
+
+const normalizeDomain=value=>String(value||"").trim().toLowerCase().replace(/^https?:\/\//,"").split("/")[0].replace(/^www\./,"");
+async function runAudit(req,env){
+ const body=await req.json();let target;
+ try{target=new URL(String(body.url||""))}catch{return json({error:"Enter a valid website URL"},400)}
+ if(!["http:","https:"].includes(target.protocol)||!target.hostname.includes(".")||target.username||target.password)return json({error:"Enter a public HTTP or HTTPS website URL"},400);
+ const domain=normalizeDomain(target.hostname),name=String(body.name||"").trim().slice(0,120),email=String(body.email||"").trim().toLowerCase(),marketingConsent=body.marketingConsent===true;
+ if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Enter a valid email address"},400);
+ if(marketingConsent&&!email)return json({error:"An email is required for optional marketing consent"},400);
+ const key=String(env.PAGESPEED_API_KEY||"");
+ const endpoint="https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url="+encodeURIComponent(target.toString())+"&strategy=mobile&category=performance"+(key?"&key="+encodeURIComponent(key):"");
+ const response=await fetch(endpoint,{signal:AbortSignal.timeout(45000)});
+ if(!response.ok)throw Error("PageSpeed Insights returned HTTP "+response.status);
+ const data=await response.json(),lh=data.lighthouseResult||{},audits=lh.audits||{},rawScore=lh.categories?.performance?.score;
+ const score=rawScore==null?null:Math.round(rawScore*100);
+ const metrics={performance:score,lcp:audits["largest-contentful-paint"]?.numericValue==null?null:Math.round(audits["largest-contentful-paint"].numericValue/100)/10,inp:audits["interaction-to-next-paint"]?.numericValue==null?null:Math.round(audits["interaction-to-next-paint"].numericValue),cls:audits["cumulative-layout-shift"]?.numericValue==null?null:Number(audits["cumulative-layout-shift"].numericValue.toFixed(3))};
+ const findings=Object.values(audits).filter(a=>a.scoreDisplayMode==="numeric"&&a.score!==null&&a.score<0.9&&a.title).sort((a,b)=>(a.score??1)-(b.score??1)).slice(0,6).map(a=>({title:a.title,priority:a.score<0.5?"HIGH":"MEDIUM",explanation:a.description||"Review this Lighthouse opportunity."}));
+ let analysis={summary:score===null?"PageSpeed returned no performance score. Review the available Lighthouse opportunities.":score<50?"The mobile score indicates significant opportunities to improve loading and interaction experience.":score<90?"The site has measurable opportunities to improve mobile performance and Core Web Vitals.":"The mobile performance score is strong; targeted refinement may still improve user experience.",findings};
+ try{if(env.GEMINI_API_KEY){const prompt="Explain this measured mobile PageSpeed audit as concise JSON with summary and findings array of {title,priority,explanation}. Do not invent metrics. URL "+target.toString()+" Metrics "+JSON.stringify(metrics)+" Findings "+JSON.stringify(findings);const raw=await gemini(env,prompt);const match=raw.match(/\{[\s\S]*\}/);if(match){const candidate=JSON.parse(match[0]);if(typeof candidate.summary==="string"&&Array.isArray(candidate.findings))analysis=candidate}}}catch{}
+ const auditId=crypto.randomUUID();
+ await env.DB.prepare("INSERT INTO audit_requests(audit_id,domain,name,email,performance_score,metrics_json,marketing_consent) VALUES(?,?,?,?,?,?,?)").bind(auditId,domain,name||null,email||null,score,JSON.stringify(metrics),marketingConsent?1:0).run();
+ if(marketingConsent){const outreachScore=score===null?100:Math.max(0,100-score);await env.DB.prepare("INSERT INTO prospects(domain,email,name,score,consent,consented_at,status) VALUES(?,?,?,?,1,datetime('now'),'NEW') ON CONFLICT(domain) DO UPDATE SET email=excluded.email,name=excluded.name,score=excluded.score,consent=1,consented_at=excluded.consented_at,status=CASE WHEN prospects.status='SENT' THEN prospects.status ELSE 'NEW' END").bind(domain,email,name||null,outreachScore).run()}
+ await Agent18Discord({env},"🧭 New inbound website audit: "+domain+" | PageSpeed "+(score===null?"N/A":score+"/100")+" | marketing opt-in: "+(marketingConsent?"yes":"no")+" | audit "+auditId,"DISCORD_RUN_URL").catch(()=>{});
+ return json({auditId,url:target.toString(),metrics,analysis,marketingOptInStored:marketingConsent});
+}
+async function importProspects(req,env){
+ const body=await req.json(),items=Array.isArray(body.prospects)?body.prospects:[];
+ if(!items.length||items.length>100)return json({error:"Provide 1–100 prospects"},400);
+ let inserted=0,skipped=0;
+ for(const item of items){
+  const domain=normalizeDomain(item.domain||item.website),email=String(item.email||"").trim().toLowerCase(),name=String(item.name||"").trim().slice(0,200),consent=item.consent===true||item.consent===1,consentedAt=String(item.consented_at||"").trim(),score=Number(item.score);
+  if(!domain||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(domain)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!consent||!consentedAt||!Number.isFinite(Date.parse(consentedAt))||!Number.isInteger(score)||score<0||score>100){skipped++;continue}
+  const result=await env.DB.prepare("INSERT OR IGNORE INTO prospects(domain,email,name,score,consent,consented_at,status) VALUES(?,?,?,?,1,?,'NEW')").bind(domain,email,name||null,score,new Date(consentedAt).toISOString()).run();
+  inserted+=Number(result.meta?.changes||0);if(!result.meta?.changes)skipped++;
+ }
+ return json({status:"imported",inserted,skipped,received:items.length});
+}
+
 async function gemini(env,prompt){const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed "+r.status);return (await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||""}
 async function outreach(env){
  const c={env,leads:[]};for(const fn of [Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent14BatchSizer])await fn(c);
@@ -64,7 +103,7 @@ const BSC_RPC="https://bsc-dataseed.binance.org/";
 const BSC_USDT="0x55d398326f99059fF775485246999027B3197955";
 async function rpc(method,params){const r=await fetch(BSC_RPC,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});if(!r.ok)throw Error("BSC RPC unavailable");const j=await r.json();if(j.error)throw Error("BSC RPC error");return j.result}
 async function verifyPayment(req,env){
- const {auditId,txHash,domain,email}=await req.json();if(!auditId||!/^0x[0-9a-fA-F]{64}$/.test(txHash||""))return json({error:"Invalid payment data"},400);
+ const {auditId,txHash}=await req.json();const audit=await env.DB.prepare("SELECT domain,email FROM audit_requests WHERE audit_id=?").bind(auditId||"").first();const domain=audit?.domain||"",email=audit?.email||"";if(!auditId||!/^0x[0-9a-fA-F]{64}$/.test(txHash||""))return json({error:"Invalid payment data"},400);
  const wallet=String(env.MY_CRYPTO_WALLET||"");if(!/^0x[0-9a-fA-F]{40}$/.test(wallet))return json({error:"MY_CRYPTO_WALLET is not configured correctly"},503);
  const prior=await env.DB.prepare("SELECT tx_hash FROM payments WHERE tx_hash=?").bind(txHash.toLowerCase()).first();if(prior)return json({error:"Transaction already used"},409);
  const receipt=await Agent19Retry(()=>rpc("eth_getTransactionReceipt",[txHash]));if(!receipt||receipt.status!=="0x1")return json({status:"pending"});
@@ -98,6 +137,8 @@ export default {async fetch(req,env){
    const healthy=d1Status&&bsc_rpc;
    return json({status:healthy?"HEALTHY":"UNHEALTHY",d1:d1Status,d1Details,bsc_rpc},healthy?200:503)
   }
+  if(u.pathname==="/api/audit"&&req.method==="POST")return await runAudit(req,env);
+  if(u.pathname==="/api/prospects/import"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await importProspects(req,env)}
   if((u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await outreach(env)}
   if(u.pathname==="/api/unsubscribe"&&req.method==="POST"){const body=await req.json();const email=String(body.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Valid email required"},400);await env.DB.prepare("INSERT OR IGNORE INTO unsubscribes(email) VALUES(?)").bind(email).run();return json({status:"unsubscribed"})}
   if(u.pathname==="/api/inbound/reply"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.INBOUND_WEBHOOK_SECRET)return json({error:"Unauthorized"},401);return await handleInbound(req,env)}
