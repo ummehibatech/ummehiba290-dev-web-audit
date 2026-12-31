@@ -65,3 +65,12 @@ The Worker runs idempotent D1 schema initialization at the start of each
 request and scheduled invocation. The migration in
 `migrations/0004-prospects-agent-events-unsubscribes.sql` is also available
 for applying through Wrangler's migration workflow.
+
+
+## Public Pages gateway (keep the Worker URL private)
+
+- Public client and email URLs use `https://ummehibatech.pages.dev`.
+- Configure the Pages project's Functions secret `WORKER_API_URL` with the private Worker origin (for example, its workers.dev origin). This is a server-side secret; do not put it in `public/` or browser JavaScript.
+- `functions/api/[[path]].js` proxies same-origin `/api/*` requests from Pages to the Worker. Browsers should call relative `/api/...` paths only.
+- Keep GitHub Actions secret `ORCHESTRATOR_URL` pointing to the Worker origin for the scheduled CRON workflow. It is used server-to-server and must not appear in emails or public links.
+- Set Pages/GitHub `SITE_URL` to `https://ummehibatech.pages.dev`, Worker `PUBLIC_PAYMENT_URL` to the same public base URL, and Worker `UNSUBSCRIBE_URL` to `https://ummehibatech.pages.dev/unsubscribe.html`.
