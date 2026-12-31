@@ -1,0 +1,6 @@
+import {readFile} from "node:fs/promises";
+const [header,...rows]=(await readFile("leads/opted-in.csv","utf8")).trim().split(/\r?\n/);
+const cols=header.split(",");const leads=rows.map(line=>Object.fromEntries(line.split(",").map((v,i)=>[cols[i],v]))).filter(x=>x.email&&x.consent==="true"&&x.consented_at);
+if(!process.env.RESEND_API_KEY||!process.env.OUTREACH_FROM||!process.env.SITE_URL)throw Error("Configure Resend secrets and SITE_URL variable.");
+for(const lead of leads){const body={from:process.env.OUTREACH_FROM,to:[lead.email],subject:"Your requested website speed audit",html:`<p>You opted in to receive this audit invitation.</p><p>Run your website check: <a href="${process.env.SITE_URL}">${process.env.SITE_URL}</a></p><p>Reply unsubscribe to stop future messages.</p>`};if(process.env.OUTREACH_REPLY_TO)body.reply_to=process.env.OUTREACH_REPLY_TO;const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+process.env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify(body)});if(!r.ok)throw Error("Resend rejected message: "+r.status)}
+console.log("Sent "+leads.length+" consented audit invitations.");
