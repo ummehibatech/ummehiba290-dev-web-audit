@@ -123,6 +123,12 @@ async function verifyPayment(req,env){
 }
 export default {async fetch(req,env){
  const u=new URL(req.url);
+ // Only GitHub CRON may call the outreach trigger directly. All other API
+ // traffic must arrive through the Pages server-side gateway.
+ const isCronRoute=(u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST";
+ if(!isCronRoute&&(!env.PAGES_PROXY_SECRET||req.headers.get("x-pages-proxy-secret")!==env.PAGES_PROXY_SECRET)){
+  return json({error:"Unauthorized"},403);
+ }
  try{
   await ensureD1Schema(env);
   if(u.pathname==="/api/health"&&req.method==="GET"){
