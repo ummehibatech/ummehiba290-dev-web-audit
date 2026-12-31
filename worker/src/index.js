@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS contacted_leads (domain TEXT PRIMARY KEY,email TEXT N
 CREATE TABLE IF NOT EXISTS deals (id TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,currency TEXT NOT NULL DEFAULT 'USDT',network TEXT NOT NULL,tx_hash TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS payments (tx_hash TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS outreach_claims (domain TEXT PRIMARY KEY,claimed_at TEXT NOT NULL DEFAULT (datetime('now')));
-CREATE TABLE IF NOT EXISTS prospects (domain TEXT PRIMARY KEY,email TEXT NOT NULL,name TEXT,score INTEGER NOT NULL CHECK(score BETWEEN 0 AND 100),consent INTEGER NOT NULL DEFAULT 0 CHECK(consent IN (0,1)),consented_at TEXT);
+CREATE TABLE IF NOT EXISTS prospects (domain TEXT PRIMARY KEY,email TEXT NOT NULL,name TEXT,score INTEGER NOT NULL CHECK(score BETWEEN 0 AND 100),consent INTEGER NOT NULL DEFAULT 0 CHECK(consent IN (0,1)),consented_at TEXT,status TEXT NOT NULL DEFAULT 'NEW');
 CREATE INDEX IF NOT EXISTS idx_prospects_eligible ON prospects(consent,score,consented_at);
 CREATE TABLE IF NOT EXISTS agent_events (id INTEGER PRIMARY KEY AUTOINCREMENT,agent TEXT,event TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
 
@@ -19,6 +19,9 @@ async function ensureD1Schema(env){
  await env.DB.exec(D1_SCHEMA);
  // CREATE TABLE IF NOT EXISTS does not upgrade an older agent_events table.
  // Inspect its live columns and add only the missing fields, preserving prior rows.
+ const prospectInfo=await env.DB.prepare("PRAGMA table_info(prospects)").all();
+ const prospectColumns=new Set((prospectInfo.results||[]).map(row=>row.name));
+ if(!prospectColumns.has("status"))await env.DB.exec("ALTER TABLE prospects ADD COLUMN status TEXT NOT NULL DEFAULT 'NEW'");
  const info=await env.DB.prepare("PRAGMA table_info(agent_events)").all();
  const columns=new Set((info.results||[]).map(row=>row.name));
  for(const [name,type] of [["agent","TEXT"],["event","TEXT"],["created_at","TEXT"]]){
@@ -38,12 +41,20 @@ async function outreach(env){
   const lead=c.leads[i];
   const claim=await env.DB.prepare("INSERT OR IGNORE INTO outreach_claims(domain) VALUES(?)").bind(lead.domain).run();
   if(!claim.meta.changes)throw Error("Zero-Dup claim rejected "+lead.domain);
+  await env.DB.prepare("UPDATE prospects SET status='CLAIMED' WHERE lower(domain)=lower(?)").bind(lead.domain).run();
   try{
-   const msg=await Agent19Retry(()=>Agent06Copywriter(c,{...lead}));
+   const msg=await Agent06Copywriter(c,{...lead});
+   if(msg.usedFallback)await Agent18Discord(c,"Gemini unavailable; used the human fallback template for "+lead.domain+" ("+String(msg.fallbackReason||"API error").slice(0,120)+")","DISCORD_ERROR_URL").catch(()=>{});
    const result=await Agent19Retry(()=>Agent07Sender(c,lead,msg));await Agent20DeliveryCheck(result);
    await env.DB.prepare("INSERT INTO contacted_leads(domain,email,score,status,sent_at) VALUES(?,?,?,'sent',datetime('now'))").bind(lead.domain,lead.email,lead.score).run();
-   sent.push({domain:lead.domain,id:result.id});
-  }catch(e){await Agent18Discord(c,"Umme Hiba send error for "+lead.domain+": "+e.message,"DISCORD_ERROR_URL");throw e}
+   await env.DB.prepare("UPDATE prospects SET status='SENT' WHERE lower(domain)=lower(?)").bind(lead.domain).run();
+   sent.push({domain:lead.domain,id:result.id,usedFallback:Boolean(msg.usedFallback)});
+  }catch(e){
+   await env.DB.prepare("UPDATE prospects SET status='NEW' WHERE lower(domain)=lower(?)").bind(lead.domain).run();
+   await env.DB.prepare("DELETE FROM outreach_claims WHERE lower(domain)=lower(?)").bind(lead.domain).run();
+   await Agent18Discord(c,"Umme Hiba send error for "+lead.domain+": "+e.message,"DISCORD_ERROR_URL").catch(()=>{});
+   throw e;
+  }
   if(i<2){await Agent13Jitter(c);await sleep(c.pauseMs)}
  }
  await Agent18Discord(c,"🚀 Umme Hiba run complete: 3 new sites audited, 3 personalized emails sent with paced delivery.");
