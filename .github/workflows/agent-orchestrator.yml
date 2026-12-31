@@ -1,0 +1,20 @@
+name: 20-agent outreach orchestrator
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */2 * * *"
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Invoke Cloudflare orchestrator
+        env:
+          ORCHESTRATOR_URL: ${{ secrets.ORCHESTRATOR_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$ORCHESTRATOR_URL" && test -n "$CRON_SECRET"
+          curl --fail-with-body --retry 3 --retry-delay 5 --request POST "$ORCHESTRATOR_URL/api/outreach/run" \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            --header "Content-Type: application/json"
