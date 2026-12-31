@@ -5,3 +5,4 @@ CREATE TABLE IF NOT EXISTS unsubscribes (email TEXT PRIMARY KEY,created_at TEXT 
 CREATE TABLE IF NOT EXISTS agent_events (id INTEGER PRIMARY KEY AUTOINCREMENT,agent TEXT,event TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS payments (tx_hash TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS inbound_messages (message_id TEXT PRIMARY KEY,email TEXT NOT NULL,domain TEXT,received_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS deals (id TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,currency TEXT NOT NULL DEFAULT 'USDT',network TEXT NOT NULL,tx_hash TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')));
