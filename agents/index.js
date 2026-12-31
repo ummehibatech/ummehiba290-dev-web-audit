@@ -86,7 +86,22 @@ export const Agent06Copywriter=async (c,lead)=>{
   return {...fallback,usedFallback:true,fallbackReason:String(error?.message||error).slice(0,200)};
  }
 };
-export const Agent07Sender=async(c,lead,msg)=>{const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+c.env.RESEND_API_KEY,"content-type":"application/json","Idempotency-Key":"ummehiba-"+lead.domain},body:JSON.stringify({from:c.env.OUTREACH_FROM,to:[lead.email],subject:msg.subject,text:msg.body+"\n\nBest regards,\nTechnical Audit Team | Umme Hiba\nSoftware engineering and AI automation for ambitious businesses.\nRegistered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK\n[Unsubscribe from speed audits] "+(c.env.UNSUBSCRIBE_URL||"https://audit.ummehibatech.com/unsubscribe.html"),reply_to:c.env.OUTREACH_REPLY_TO||undefined,headers:c.env.UNSUBSCRIBE_URL?{"List-Unsubscribe":"<"+c.env.UNSUBSCRIBE_URL+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}:{}})});if(!r.ok)throw Error("Resend "+r.status);return r.json()};
+export const Agent07Sender=async(c,lead,msg)=>{
+ if(!c.env.RESEND_API_KEY)throw Error("RESEND_API_KEY is not configured");
+ const recipient=String(lead?.email||"").trim();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))throw Error("Resend recipient email is invalid");
+ const payload={from:String(c.env.OUTREACH_FROM||"Umme Hiba Tech <onboarding@resend.dev>").trim(),to:[recipient],subject:String(msg?.subject||"Website performance opportunity"),text:String(msg?.body||"")+"\n\nBest regards,\nTechnical Audit Team | Umme Hiba\nSoftware engineering and AI automation for ambitious businesses.\nRegistered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK\n[Unsubscribe from speed audits] "+(c.env.UNSUBSCRIBE_URL||"https://audit.ummehibatech.com/unsubscribe.html"),...(c.env.OUTREACH_REPLY_TO?{reply_to:c.env.OUTREACH_REPLY_TO}:{}),headers:c.env.UNSUBSCRIBE_URL?{"List-Unsubscribe":"<"+c.env.UNSUBSCRIBE_URL+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}:{}};
+ const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+c.env.RESEND_API_KEY,"content-type":"application/json","Idempotency-Key":"ummehiba-"+lead.domain},body:JSON.stringify(payload)});
+ const responseBody=await response.text();
+ if(!response.ok){
+  let detail=responseBody;
+  try{detail=JSON.stringify(JSON.parse(responseBody))}catch{}
+  throw Error("Resend HTTP "+response.status+" response: "+(detail||"<empty response body>").slice(0,1500));
+ }
+ let result;
+ try{result=JSON.parse(responseBody)}catch{throw Error("Resend returned HTTP "+response.status+" with an invalid JSON response")}
+ return result;
+};
 export const Agent08Suppression=async c=>{const r=await c.env.DB.prepare("SELECT email FROM unsubscribes").all();const no=new Set(r.results.map(x=>x.email.toLowerCase()));c.leads=c.leads.filter(x=>!no.has(x.email.toLowerCase()));await log(c,"08 Suppression")};
 export const Agent09RateGuard=async c=>{const r=await c.env.DB.prepare("SELECT COUNT(*) n FROM contacted_leads WHERE date(sent_at)=date('now')").first();if(Number(r.n)>=36)c.leads=[];await log(c,"09 Rate Guard","daily count "+r.n)};
 export const Agent10Priority=async c=>{c.leads.sort((a,b)=>a.score-b.score);await log(c,"10 Priority")};
