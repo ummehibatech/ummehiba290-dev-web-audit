@@ -45,7 +45,7 @@ export default {async fetch(req,env){
  try{
   if(u.pathname==="/api/outreach/run"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await outreach(env)}
   if(u.pathname==="/api/inbound/reply"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.INBOUND_WEBHOOK_SECRET)return json({error:"Unauthorized"},401);return await handleInbound(req,env)}
-  if(u.pathname==="/api/payment/details"&&req.method==="GET"){if(!env.POLYGON_RECEIVER)return json({error:"POLYGON_RECEIVER not configured"},503);const uri="ethereum:"+env.POLYGON_RECEIVER+"@137";return json({network:"Polygon",token:"USDT",amount:env.PRICE_USD||"199",address:env.POLYGON_RECEIVER,qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=260x260&data="+encodeURIComponent(uri)})}
+  if(u.pathname==="/api/payment/details"&&req.method==="GET"){if(!env.POLYGON_RECEIVER)return json({error:"POLYGON_RECEIVER not configured"},503);const uri="ethereum:"+env.USDT_POLYGON_CONTRACT+"@137/transfer?address="+env.POLYGON_RECEIVER+"&uint256="+(BigInt(env.PRICE_USD||"199")*1000000n).toString();return json({network:"Polygon",token:"USDT",amount:env.PRICE_USD||"199",address:env.POLYGON_RECEIVER,qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=260x260&data="+encodeURIComponent(uri)})}
   if(u.pathname==="/api/payment/verify"&&req.method==="POST")return await verifyPayment(req,env);
   return json({error:"Not found"},404)
  }catch(e){await Agent18Discord({env},"Umme Hiba auto-healer: "+String(e.message||e).slice(0,1200),"DISCORD_ERROR_URL").catch(()=>{});return json({error:e.message||"Internal error"},500)}
