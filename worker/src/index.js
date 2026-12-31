@@ -123,7 +123,7 @@ const BSC_RPC="https://bsc-dataseed.binance.org/";
 const BSC_USDT="0x55d398326f99059fF775485246999027B3197955";
 async function rpc(method,params){const r=await fetch(BSC_RPC,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});if(!r.ok)throw Error("BSC RPC unavailable");const j=await r.json();if(j.error)throw Error("BSC RPC error");return j.result}
 async function verifyPayment(req,env){
- const {auditId,txHash}=await req.json();const audit=await env.DB.prepare("SELECT domain,email FROM audit_requests WHERE audit_id=?").bind(auditId||"").first();const domain=audit?.domain||"",email=audit?.email||"";if(!auditId||!/^0x[0-9a-fA-F]{64}$/.test(txHash||""))return json({error:"Invalid payment data"},400);
+ const {auditId,txHash}=await req.json();const audit=await env.DB.prepare("SELECT domain,email FROM audit_requests WHERE audit_id=?").bind(auditId||"").first();const domain=audit?.domain||"",email=audit?.email||"";if(!auditId||!/^0x[0-9a-fA-F]{64}$/.test(txHash||""))return json({error:"Invalid payment data"},400);if(!audit)return json({error:"Audit reference not found"},404);
  const wallet=String(env.MY_CRYPTO_WALLET||"");if(!/^0x[0-9a-fA-F]{40}$/.test(wallet))return json({error:"MY_CRYPTO_WALLET is not configured correctly"},503);
  const prior=await env.DB.prepare("SELECT tx_hash FROM payments WHERE tx_hash=?").bind(txHash.toLowerCase()).first();if(prior)return json({error:"Transaction already used"},409);
  const receipt=await Agent19Retry(()=>rpc("eth_getTransactionReceipt",[txHash]));if(!receipt||receipt.status!=="0x1")return json({status:"pending"});
