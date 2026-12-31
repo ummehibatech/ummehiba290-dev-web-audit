@@ -123,13 +123,24 @@ async function verifyPayment(req,env){
 }
 export default {async fetch(req,env){
  const u=new URL(req.url);
- // Only GitHub CRON may call the outreach trigger directly. All other API
- // traffic must arrive through the Pages server-side gateway.
- const isCronRoute=(u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST";
- if(!isCronRoute&&(!env.PAGES_PROXY_SECRET||req.headers.get("x-pages-proxy-secret")!==env.PAGES_PROXY_SECRET)){
-  return json({error:"Unauthorized"},403);
+ // Serve the public landing page and its static assets without API auth.
+ if(req.method==="GET"&&(u.pathname==="/"||!u.pathname.startsWith("/api/"))&&env.ASSETS){
+  return env.ASSETS.fetch(req);
+ }
+ // Only these three operational endpoints require the GitHub CRON secret.
+ const protectedRoute=req.method==="POST"&&[
+  "/api/cron",
+  "/api/outreach/run",
+  "/api/prospects/import"
+ ].includes(u.pathname);
+ if(protectedRoute&&req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET){
+  return json({error:"Unauthorized"},401);
  }
  try{
+  if(u.pathname==="/"&&req.method==="GET"){
+   const site=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\\/$/,"");
+   return Response.redirect(site+"/",302);
+  }
   await ensureD1Schema(env);
   if(u.pathname==="/api/health"&&req.method==="GET"){
    let bsc_rpc=false;
@@ -144,8 +155,8 @@ export default {async fetch(req,env){
    return json({status:healthy?"HEALTHY":"UNHEALTHY",d1:d1Status,d1Details,bsc_rpc},healthy?200:503)
   }
   if(u.pathname==="/api/audit"&&req.method==="POST")return await runAudit(req,env);
-  if(u.pathname==="/api/prospects/import"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await importProspects(req,env)}
-  if((u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await outreach(env)}
+  if(u.pathname==="/api/prospects/import"&&req.method==="POST")return await importProspects(req,env);
+  if((u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST")return await outreach(env);
   if(u.pathname==="/api/unsubscribe"&&req.method==="POST"){const body=await req.json();const email=String(body.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Valid email required"},400);await env.DB.prepare("INSERT OR IGNORE INTO unsubscribes(email) VALUES(?)").bind(email).run();return json({status:"unsubscribed"})}
   if(u.pathname==="/api/inbound/reply"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.INBOUND_WEBHOOK_SECRET)return json({error:"Unauthorized"},401);return await handleInbound(req,env)}
   if(u.pathname==="/api/payment/details"&&req.method==="GET"){
@@ -154,7 +165,7 @@ export default {async fetch(req,env){
    const uri="ethereum:"+BSC_USDT+"@56/transfer?address="+wallet+"&uint256="+amount.toString();
    return json({network:"BSC BEP-20",token:"USDT",amount:env.PRICE_USD||"199",address:wallet,paymentLabel:"Pay $199 USDT (BEP-20 BSC Network)",qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=260x260&data="+encodeURIComponent(uri)})
   }
-  if(u.pathname==="/api/payment/verify"&&req.method==="POST")return await verifyPayment(req,env);
+  if((u.pathname==="/api/verify-payment"||u.pathname==="/api/payment/verify")&&req.method==="POST")return await verifyPayment(req,env);
   return json({error:"Not found"},404)
  }catch(e){await Agent18Discord({env},"Umme Hiba auto-healer: "+String(e.message||e).slice(0,1800),"DISCORD_ERROR_URL").catch(()=>{});return json({error:e.message||"Internal error"},500)}
 },async scheduled(event,env,ctx){ctx.waitUntil((async()=>{await ensureD1Schema(env);return outreach(env)})())}};
