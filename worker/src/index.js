@@ -44,7 +44,7 @@ export default {async fetch(req,env){
  const u=new URL(req.url);
  try{
   if(u.pathname==="/api/health"&&req.method==="GET"){
-   const checks={DB:!!env.DB,GEMINI_API_KEY:!!env.GEMINI_API_KEY,RESEND_API_KEY:!!env.RESEND_API_KEY,CRON_SECRET:!!env.CRON_SECRET,MY_CRYPTO_WALLET:!!env.MY_CRYPTO_WALLET,POLYGON_RPC_URL:!!env.POLYGON_RPC_URL,POLYGON_USDT_CONTRACT:!!env.POLYGON_USDT_CONTRACT,DISCORD_RUN_URL:!!env.DISCORD_RUN_URL,DISCORD_DEALS_URL:!!env.DISCORD_DEALS_URL,DISCORD_ERROR_URL:!!env.DISCORD_ERROR_URL};
+   const checks={DB:!!env.DB,GEMINI_API_KEY:!!env.GEMINI_API_KEY,RESEND_API_KEY:!!env.RESEND_API_KEY,CRON_SECRET:!!env.CRON_SECRET,MY_CRYPTO_WALLET_or_POLYGON_RECEIVER:!!(env.MY_CRYPTO_WALLET||env.POLYGON_RECEIVER),POLYGON_RPC_URL:!!env.POLYGON_RPC_URL,POLYGON_USDT_CONTRACT_or_USDT_POLYGON_CONTRACT:!!(env.POLYGON_USDT_CONTRACT||env.USDT_POLYGON_CONTRACT),DISCORD_RUN_URL:!!env.DISCORD_RUN_URL,DISCORD_DEALS_URL:!!env.DISCORD_DEALS_URL,DISCORD_ERROR_URL:!!env.DISCORD_ERROR_URL};
    let tables={contacted_leads:false,deals:false};let dbError=null;
    try{const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('contacted_leads','deals')").all();for(const row of rows.results||[])if(row.name in tables)tables[row.name]=true}catch(e){dbError=String(e.message||e)}
    return json({status:Object.values(checks).every(Boolean)&&Object.values(tables).every(Boolean)?"ok":"degraded",checks,tables,dbError},Object.values(checks).every(Boolean)&&Object.values(tables).every(Boolean)?200:503)
