@@ -44,3 +44,34 @@ Add only contacts with documented permission to `prospects`; score must be below
 `GET /api/payment/details` returns a Polygon USDT QR/address and `POST /api/payment/verify` checks the receipt, 12 confirmations, token contract, recipient and exact $199 amount. Set and independently verify the official Polygon USDT contract and wallet before accepting funds. The current fulfillment response is an AI-generated proposal payload; add authenticated customer delivery/storage before production use.
 
 This is an engineering scaffold and needs integration tests, abuse controls, D1 provisioning, valid wallet/token configuration and security review before live payments or outreach.
+
+## Umme Hiba autonomous system
+
+Brand: Umme Hiba Tech / Umme Hiba Solutions. The 20-agent pipeline is implemented in agents/index.js and worker/src/index.js.
+
+### Scheduling and outreach
+- GitHub Actions schedule: 0 */2 * * * (12 scheduled invocations per UTC day). GitHub may delay scheduled jobs during load.
+- A run sends exactly three messages only when three valid, explicitly opted-in, low-score (<50), non-suppressed, never-contacted domains are available. Otherwise it sends none and reports a shortfall.
+- Domains are reserved in outreach_claims before sending and recorded in contacted_leads with status and timestamp. This is deliberately at-most-once: a provider failure after reservation is not automatically resent.
+- The two inter-message waits are randomly selected from 180 to 420 seconds for conservative pacing, not to bypass spam filters. Do not use purchased, scraped, or non-consenting contacts.
+- Gemini generates an individual plain-text message for each recipient. Model is configurable with GEMINI_MODEL; Gemini 1.5 Flash availability depends on Google's current model access.
+
+### Cloudflare Worker and D1
+1. Create a D1 database and replace the placeholder database_id in worker/wrangler.toml.
+2. For a fresh database, run: npx wrangler d1 execute umme-hiba --remote --file=worker/schema.sql
+3. If upgrading a database that already has the original contacted_leads table, apply worker/migrations/0002-contacted-status.sql once. Do not apply it to a fresh database created from the updated schema.
+4. Deploy from worker/ with npx wrangler deploy.
+5. Configure Worker secrets: CRON_SECRET, INBOUND_WEBHOOK_SECRET, GEMINI_API_KEY, RESEND_API_KEY, OUTREACH_FROM, POLYGON_RPC_URL, POLYGON_RECEIVER, USDT_POLYGON_CONTRACT. Configure OUTREACH_REPLY_TO, SITE_URL, PUBLIC_PAYMENT_URL, UNSUBSCRIBE_URL, and the Discord webhook URLs DISCORD_RUN_URL, DISCORD_DEALS_URL, DISCORD_ERROR_URL as appropriate.
+6. Add GitHub repository secrets ORCHESTRATOR_URL (Worker base URL) and CRON_SECRET.
+
+### Inbound replies
+POST JSON to /api/inbound/reply with Authorization: Bearer INBOUND_WEBHOOK_SECRET. Expected fields: message_id, from (or sender), text (or text_body), and optional domain. Configure your Cloudflare Email Routing destination/Email Worker or inbound-email provider to securely deliver parsed replies to this endpoint. Cloudflare Email Routing itself does not automatically create an HTTP webhook; the routing rule and forwarding/bridge must be configured in your Cloudflare account. Replies are idempotently recorded in inbound_messages.
+
+### USDT payment and fulfillment
+GET /api/payment/details returns the Polygon receiver, price, and QR image URL. POST /api/payment/verify with auditId, txHash, and optional domain/email checks a successful Polygon receipt, 12 confirmations, the configured token contract, recipient and exact 199 USDT transfer. On confirmation, Gemini generates a reviewable optimization package and Resend emails it to the supplied customer email. Configure the official Polygon USDT contract and wallet only after independent verification.
+
+### Email authentication and deliverability
+Verify the sending domain in Resend and publish the exact SPF, DKIM, and DMARC records Resend provides. The API cannot manufacture valid DKIM/SPF authentication headers; authentication is established by DNS and the sending provider. Use a real monitored reply-to address, a valid unsubscribe endpoint, and honor suppression requests. The system must not be used to evade provider anti-abuse systems.
+
+### Production limitations
+This code is committed but not deployed or runtime-tested. You must provision D1, set secrets, configure Cloudflare Email Routing, verify Resend DNS, and supply valid Discord webhooks and Polygon settings. Gemini 1.5 Flash may not be available to every API project; set GEMINI_MODEL to a model enabled for your key. PageSpeed score is sourced from the prospect record; this version does not fetch a fresh PageSpeed score during each outreach run. Generated fixes are emailed as reviewable suggestions and must be tested in staging; they are not remotely deployed to customer websites. The QR image service is external. Review webhook authenticity, payment transaction race handling, privacy, and security before live use.
