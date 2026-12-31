@@ -73,7 +73,17 @@ async function importProspects(req,env){
  return json({status:"imported",inserted,skipped,received:items.length});
 }
 
-async function gemini(env,prompt){const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed "+r.status);return (await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||""}
+async function gemini(env,prompt){
+ const url=`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${env.GEMINI_API_KEY}`;
+ const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]}),signal:AbortSignal.timeout(20000)});
+ const responseText=await response.text();
+ let payload;
+ try{payload=JSON.parse(responseText)}catch{throw Error("Gemini returned malformed JSON (HTTP "+response.status+")")}
+ if(!response.ok)throw Error("Gemini fulfillment failed HTTP "+response.status+": "+String(payload?.error?.message||"request failed").slice(0,200));
+ const generated=payload?.candidates?.[0]?.content?.parts?.map(part=>typeof part?.text==="string"?part.text:"").join("").trim();
+ if(!generated)throw Error("Gemini response did not contain generated text");
+ return generated;
+}
 async function notifyCEO(env,runNo,status,targets,sent){
  const revenue=await env.DB.prepare("SELECT COALESCE(SUM(CAST(amount AS REAL)),0) AS total FROM payments WHERE date(created_at)=date('now') AND status='confirmed'").first();
  const targetLines=(targets||[]).slice(0,8).map(x=>String(x.domain||"unknown")+" — "+(x.score??"N/A")+"/100").join("\n")||"No eligible targets this run";
@@ -142,7 +152,7 @@ async function verifyPayment(req,env){
  const rawToken=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
  const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(rawToken))),b=>b.toString(16).padStart(2,"0")).join("");
  await env.DB.prepare("INSERT INTO delivery_tokens(token_hash,audit_id,package_text,expires_at) VALUES(?,?,?,datetime('now','+7 days'))").bind(tokenHash,auditId,packageText).run();
- const siteBase=String(env.SITE_URL||"https://ummehibatech.pages.dev");const downloadUrl=(siteBase.endsWith("/")?siteBase.slice(0,-1):siteBase)+"/api/delivery/download?token="+rawToken;
+ const siteBase=String(env.SITE_URL||"https://audit.ummehibatech.workers.dev");const downloadUrl=(siteBase.endsWith("/")?siteBase.slice(0,-1):siteBase)+"/api/delivery/download?token="+rawToken;
  const receiptText="PAYMENT RECEIPT — NOT A VAT INVOICE\nSupplier trading name: Umme Hiba & Partners\nCorrespondence address: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\nReference: "+auditId+"\nDate: "+new Date().toISOString().slice(0,10)+"\nService: Executive Engineering Package\nAmount received: 199 USDT (BSC BEP-20), agreed USD price $199\nTransaction: "+txHash+"\nVAT: This receipt does not state a VAT registration number or VAT amount and is not a statutory VAT invoice.";
  let emailDelivered=false;
  if(email&&env.RESEND_API_KEY){
@@ -163,7 +173,7 @@ export default {async fetch(req,env){
  const u=new URL(req.url);
  // Serve the public landing page and its static assets without API auth.
  if(req.method==="GET"&&u.pathname==="/sitemap.xml"){
-  const base=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\/$/,"");
+  const base=String(env.SITE_URL||"https://audit.ummehibatech.workers.dev").replace(/\/$/,"");
   const paths=["/","/privacy.html","/terms.html","/audit/harley-street-clinics-london","/audit/dubai-luxury-real-estate","/audit/manhattan-dental-practices"];
   const xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(p=>'<url><loc>'+base+p+'</loc><changefreq>weekly</changefreq><priority>'+(p==="/"?"1.0":"0.7")+'</priority></url>').join("")+'</urlset>';
   return new Response(xml,{headers:{"content-type":"application/xml; charset=utf-8","cache-control":"public, max-age=3600"}});
@@ -174,7 +184,7 @@ export default {async fetch(req,env){
    "/audit/dubai-luxury-real-estate":["Dubai Luxury Real Estate Website Performance Engineering","Mobile speed, property media delivery and conversion-path diagnostics for luxury real estate."],
    "/audit/manhattan-dental-practices":["Manhattan Dental Practice Website Performance Audits","Mobile rendering, Core Web Vitals and appointment journey diagnostics for dental practices."]
   };
-  const page=pages[u.pathname];if(page)return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+page[0]+' | Umme Hiba &amp; Partners</title><meta name="description" content="'+page[1]+'"><link rel="canonical" href="'+String(env.SITE_URL||"https://ummehibatech.pages.dev")+u.pathname+'"></head><body style="background:#09090b;color:#f4f4f5;font:16px system-ui;max-width:850px;margin:12vh auto;padding:24px"><p style="color:#a7f3d0">UMME HIBA &amp; PARTNERS · LONDON</p><h1>'+page[0]+'</h1><p style="color:#a1a1aa">'+page[1]+'</p><p>Request a measured website audit and receive a diagnostic based on available PageSpeed Insights data.</p><a style="color:#a7f3d0" href="/#audit-form">Run an executive performance audit →</a></body></html>',{headers:{"content-type":"text/html; charset=utf-8","cache-control":"public, max-age=1800"}});
+  const page=pages[u.pathname];if(page)return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+page[0]+' | Umme Hiba &amp; Partners</title><meta name="description" content="'+page[1]+'"><link rel="canonical" href="'+String(env.SITE_URL||"https://audit.ummehibatech.workers.dev")+u.pathname+'"></head><body style="background:#09090b;color:#f4f4f5;font:16px system-ui;max-width:850px;margin:12vh auto;padding:24px"><p style="color:#a7f3d0">UMME HIBA &amp; PARTNERS · LONDON</p><h1>'+page[0]+'</h1><p style="color:#a1a1aa">'+page[1]+'</p><p>Request a measured website audit and receive a diagnostic based on available PageSpeed Insights data.</p><a style="color:#a7f3d0" href="/#audit-form">Run an executive performance audit →</a></body></html>',{headers:{"content-type":"text/html; charset=utf-8","cache-control":"public, max-age=1800"}});
  }
  if(req.method==="GET"&&(u.pathname==="/"||!u.pathname.startsWith("/api/"))&&env.ASSETS){
   return env.ASSETS.fetch(req);
@@ -190,13 +200,13 @@ export default {async fetch(req,env){
  }
  try{
   if(u.pathname==="/sitemap.xml"&&req.method==="GET"){
-   const base=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\/$/,"");
+   const base=String(env.SITE_URL||"https://audit.ummehibatech.workers.dev").replace(/\/$/,"");
    const paths=["/","/privacy.html","/terms.html","/audit/harley-street-clinics-london","/audit/dubai-luxury-real-estate","/audit/manhattan-dental-practices"];
    const xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(p=>'<url><loc>'+base+p+'</loc><changefreq>weekly</changefreq><priority>'+(p==="/"?"1.0":"0.7")+'</priority></url>').join("")+'</urlset>';
    return new Response(xml,{headers:{"content-type":"application/xml; charset=utf-8","cache-control":"public, max-age=3600"}});
   }
   if(u.pathname==="/"&&req.method==="GET"){
-   const site=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\/$/,"");
+   const site=String(env.SITE_URL||"https://audit.ummehibatech.workers.dev").replace(/\/$/,"");
    return Response.redirect(site+"/",302);
   }
   await ensureD1Schema(env);
@@ -225,7 +235,7 @@ export default {async fetch(req,env){
   if(u.pathname==="/api/audit"&&req.method==="POST")return await runAudit(req,env);
   if(u.pathname==="/api/prospects/import"&&req.method==="POST")return await importProspects(req,env);
   if((u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST")return await outreach(env);
-  if(u.pathname==="/api/unsubscribe"&&req.method==="POST"){const body=await req.json();const email=String(body.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Valid email required"},400);await env.DB.prepare("INSERT OR IGNORE INTO unsubscribes(email) VALUES(?)").bind(email).run();return json({status:"unsubscribed"})}
+  if(u.pathname==="/api/unsubscribe"&&(req.method==="GET"||req.method==="POST")){let requestedEmail="";if(req.method==="GET")requestedEmail=u.searchParams.get("email")||"";else{try{const body=await req.json();requestedEmail=body.email||""}catch{return json({error:"Valid JSON body required"},400)}}const email=String(requestedEmail).trim().toLowerCase();if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return json({error:"Valid email required"},400);await env.DB.prepare("INSERT OR IGNORE INTO unsubscribes(email) VALUES(?)").bind(email).run();return req.method==="GET"?new Response("You have been unsubscribed.",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}}):json({status:"unsubscribed"})}
   if(u.pathname==="/api/inbound/reply"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.INBOUND_WEBHOOK_SECRET)return json({error:"Unauthorized"},401);return await handleInbound(req,env)}
   if(u.pathname==="/api/payment/details"&&req.method==="GET"){
    const wallet=String(env.MY_CRYPTO_WALLET||"");if(!/^0x[0-9a-fA-F]{40}$/.test(wallet))return json({error:"MY_CRYPTO_WALLET not configured"},503);
