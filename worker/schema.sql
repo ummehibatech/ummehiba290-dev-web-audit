@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS contacted_leads (
+  domain TEXT PRIMARY KEY,
+  email TEXT,
+  score INT,
+  sent_at DATE
+);
+CREATE TABLE IF NOT EXISTS prospects (
+  domain TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  score INT NOT NULL CHECK(score BETWEEN 0 AND 100),
+  consent INTEGER NOT NULL DEFAULT 0 CHECK(consent IN (0,1)),
+  consented_at TEXT
+);
+CREATE TABLE IF NOT EXISTS outreach_claims (
+  domain TEXT PRIMARY KEY,
+  claimed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS unsubscribes (email TEXT PRIMARY KEY, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS agent_events (id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS payments (tx_hash TEXT PRIMARY KEY,audit_id TEXT NOT NULL,amount TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
