@@ -73,10 +73,24 @@ async function importProspects(req,env){
 }
 
 async function gemini(env,prompt){const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed "+r.status);return (await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||""}
+async function notifyCEO(env,runNo,status,targets,sent){
+ const revenue=await env.DB.prepare("SELECT COALESCE(SUM(CAST(amount AS REAL)),0) AS total FROM payments WHERE date(created_at)=date('now') AND status='confirmed'").first();
+ const targetLines=(targets||[]).slice(0,8).map(x=>String(x.domain||"unknown")+" — "+(x.score??"N/A")+"/100").join("\\n")||"No eligible targets this run";
+ const embed={title:"Umme Hiba & Partners · CEO Run Report",description:"🚀 Run #"+runNo+" / 12 · "+status,color:status==="complete"?5763719:status==="idle"?9807270:15548997,fields:[
+  {name:"🌐 Discovered targets & audit scores",value:targetLines.slice(0,1024),inline:false},
+  {name:"✉️ Emails dispatched",value:String((sent||[]).length)+" · simulated human jitter 180–420s",inline:true},
+  {name:"💰 Revenue generated today",value:"$"+Number(revenue?.total||0).toFixed(2),inline:true}
+ ],timestamp:new Date().toISOString(),footer:{text:"Autonomous operations · UTC daily run cap 12"}};
+ await env.DB.prepare("INSERT INTO agent_events(agent,event) VALUES(?,?)").bind("20 CEO","run "+runNo+"/12 "+status).run();
+ if(env.DISCORD_RUN_URL){const r=await fetch(env.DISCORD_RUN_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({embeds:[embed],allowed_mentions:{parse:[]}})});if(!r.ok)throw Error("Discord CEO summary HTTP "+r.status)}
+}
 async function outreach(env){
+ const slot=await env.DB.prepare("INSERT INTO orchestrator_runs(run_date,run_no) SELECT date('now'),COALESCE(MAX(run_no),0)+1 FROM orchestrator_runs WHERE run_date=date('now') HAVING COALESCE(MAX(run_no),0)<12").run();
+ if(!Number(slot.meta?.changes||0))return json({status:"daily_limit",limit:12,message:"The 12 scheduled runs for today have already been claimed."},429);
+ const runNo=Number((await env.DB.prepare("SELECT MAX(run_no) AS n FROM orchestrator_runs WHERE run_date=date('now')").first())?.n||1);
  const c={env,leads:[]};for(const fn of [Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent14BatchSizer])await fn(c);
- if(c.leads.length===0){await Agent18Discord(c,"Umme Hiba run idle: no eligible, opted-in prospects. No emails sent; Scout will retry on the next scheduled run.","DISCORD_ERROR_URL").catch(()=>{});await Agent18Discord(c,"Umme Hiba run summary: idle; 0 emails sent; waiting for verified opt-in prospects.").catch(()=>{});return json({status:"idle",reason:"No eligible, opted-in prospects; no emails sent.",eligible:0,required:3,retry:"next scheduled run"},202)}
- if(c.leads.length<3){await Agent18Discord(c,"Umme Hiba run deferred: "+c.leads.length+" eligible prospects; 3 required. No emails sent.","DISCORD_ERROR_URL").catch(()=>{});return json({status:"deferred",reason:"Insufficient eligible, opted-in prospects; no emails sent.",eligible:c.leads.length,required:3,retry:"next scheduled run"},202)}
+ if(c.leads.length===0){await Agent18Discord(c,"Umme Hiba run idle: no eligible, opted-in prospects. No emails sent; Scout will retry on the next scheduled run.","DISCORD_ERROR_URL").catch(()=>{});await notifyCEO(env,runNo,"idle",[],[]);return json({status:"idle",runNo,reason:"No eligible, opted-in prospects; no emails sent.",eligible:0,required:3,retry:"next scheduled run"},202)}
+ if(c.leads.length<3){await Agent18Discord(c,"Umme Hiba run deferred: "+c.leads.length+" eligible prospects; 3 required. No emails sent.","DISCORD_ERROR_URL").catch(()=>{});await notifyCEO(env,runNo,"deferred",c.leads,[]);return json({status:"deferred",runNo,reason:"Insufficient eligible, opted-in prospects; no emails sent.",eligible:c.leads.length,required:3,retry:"next scheduled run"},202)}
  const sent=[];
  for(let i=0;i<3;i++){
   const lead=c.leads[i];
@@ -99,7 +113,9 @@ async function outreach(env){
   if(i<2){await Agent13Jitter(c);await sleep(c.pauseMs)}
  }
  await Agent18Discord(c,"🚀 Umme Hiba run complete: 3 new sites audited, 3 personalized emails sent with paced delivery.");
- return json({status:"sent",count:sent.length,sent,agentsWired:ALL_AGENTS.length});
+ await notifyCEO(env,runNo,"complete",c.leads,sent);
+ await env.DB.prepare("UPDATE orchestrator_runs SET status='complete' WHERE run_date=date('now') AND run_no=?").bind(runNo).run();
+ return json({status:"sent",runNo,count:sent.length,sent,agentsWired:ALL_AGENTS.length});
 }
 const BSC_RPC="https://bsc-dataseed.binance.org/";
 const BSC_USDT="0x55d398326f99059fF775485246999027B3197955";
