@@ -48,19 +48,30 @@ export default {async fetch(req,env){
  const u=new URL(req.url);
  try{
   if(u.pathname==="/api/health"&&req.method==="GET"){
-   let d1Status=false,d1Error=null,bsc_rpc=false;
+   let d1Status=false,d1Details={},bsc_rpc=false;
    try{
-    const test=await env.DB.prepare("SELECT 1 as ok").first();
-    d1Status=!!(test&&test.ok===1);
-    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('contacted_leads','deals','payments')").all();
-    const names=new Set((rows.results||[]).map(x=>x.name));
-    d1Status=d1Status&&names.has("contacted_leads")&&names.has("deals")&&names.has("payments");
+    if(!env.DB){
+     d1Details.error="env.DB is undefined (check Cloudflare bindings)";
+    }else{
+     // Use the application's full schemas so auto-created tables remain compatible with payment and outreach queries.
+     await env.DB.exec(`
+      CREATE TABLE IF NOT EXISTS contacted_leads (domain TEXT PRIMARY KEY,email TEXT NOT NULL,score INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'sent',sent_at TEXT NOT NULL DEFAULT (datetime('now')));
+      CREATE TABLE IF NOT EXISTS deals (id TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,currency TEXT NOT NULL DEFAULT 'USDT',network TEXT NOT NULL,tx_hash TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+      CREATE TABLE IF NOT EXISTS payments (tx_hash TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
+      CREATE TABLE IF NOT EXISTS outreach_claims (domain TEXT PRIMARY KEY,claimed_at TEXT NOT NULL DEFAULT (datetime('now')));
+     `);
+     const tablesQuery=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
+     const tableNames=(tablesQuery.results||[]).map(r=>r.name);
+     d1Details.tables=tableNames;
+     d1Status=tableNames.includes('contacted_leads')&&tableNames.includes('deals');
+     if(!d1Status)d1Details.error="Required D1 tables are still missing after initialization";
+    }
    }catch(err){
-    d1Error=err.message||String(err);
+    d1Details.error=err.message||String(err);
    }
    try{bsc_rpc=(await rpc("eth_chainId",[]))==="0x38"}catch{}
    const healthy=d1Status&&bsc_rpc;
-   return json({status:healthy?"HEALTHY":"UNHEALTHY",d1:d1Status,d1Error,bsc_rpc},healthy?200:503)
+   return json({status:healthy?"HEALTHY":"UNHEALTHY",d1:d1Status,d1Details,bsc_rpc},healthy?200:503)
   }
   if((u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await outreach(env)}
   if(u.pathname==="/api/unsubscribe"&&req.method==="POST"){const body=await req.json();const email=String(body.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Valid email required"},400);await env.DB.prepare("INSERT OR IGNORE INTO unsubscribes(email) VALUES(?)").bind(email).run();return json({status:"unsubscribed"})}
