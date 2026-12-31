@@ -89,3 +89,10 @@ Outbound prospect emails append a fixed sender signature and physical postal add
 Inbound replies append the company signature and London office address. Payment fulfillment email and generated deliverables include the company header and signature.
 
 Compliance note: this provides several CAN-SPAM-style elements (accurate identity, postal address, and opt-out path), but it is not a legal certification. Confirm the opt-out route is reachable through the deployed domain/Worker, process opt-outs promptly, use accurate sender/subject information, and obtain legal review for the jurisdictions and recipient types you contact. SPF, DKIM and DMARC must be published in DNS using the records supplied by Resend; do not add forged authentication headers.
+
+
+### Runtime diagnostics and cron route
+- `GET /api/health` reports only configuration-presence booleans and whether the D1 `contacted_leads` and `deals` tables can be queried. It never returns secret values.
+- `POST /api/cron` is an authenticated alias for `POST /api/outreach/run`; both require `Authorization: Bearer <CRON_SECRET>`.
+- For an existing D1 database, apply `npx wrangler d1 execute umme-hiba --remote --file=migrations/0003-deals.sql` from the `worker/` directory. For a fresh database, the current `schema.sql` includes `deals`.
+- The customer checkout and verification flow in `functions/api/[[path]].js` remains Polygon/Solana; the BSC USDT chain has not been implemented in this revision. Do not accept BSC payments until the BSC receipt verifier, wallet, token decimals, QR URI and UI are deliberately configured and tested.
