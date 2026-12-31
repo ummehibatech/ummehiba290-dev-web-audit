@@ -57,7 +57,35 @@ export const Agent02Validator=async c=>{c.leads=c.leads.filter(x=>/^[^\s@]+@[^\s
 export const Agent03Auditor=async c=>{c.leads=c.leads.filter(x=>Number.isInteger(Number(x.score))&&Number(x.score)>=0&&Number(x.score)<50).map(x=>({...x,domain:x.domain.toLowerCase().replace(/^https?:\/\//,"").replace(/\/$/,"")}));await log(c,"03 Auditor","score gate "+c.leads.length)};
 export const Agent04Filter=async c=>{c.leads=c.leads.filter(x=>x.consent===1);await log(c,"04 Filter","consent verified")};
 export const Agent05ZeroDup=async c=>{const keep=[];for(const x of c.leads){const r=await c.env.DB.prepare("SELECT domain FROM contacted_leads WHERE domain=? UNION SELECT domain FROM outreach_claims WHERE domain=?").bind(x.domain,x.domain).first();if(!r)keep.push(x)}c.leads=keep;await log(c,"05 Zero-Dup","remaining "+keep.length)};
-export const Agent06Copywriter=async (c,lead)=>{const prompt="Write one original plain-text B2B email (80-130 words) from a senior technical auditor at Umme Hiba Tech. Be candid, polite, specific only to supplied facts, never pretend to be human or claim a checkout issue without evidence. Include opt-out sentence. Include this exact audit URL: https://audit.ummehibatech.com?site="+encodeURIComponent(lead.domain)+". Return JSON with subject and body only. Contact name: "+(lead.name||"there")+". Domain: "+lead.domain+". PageSpeed score: "+lead.score+". Avoid hype. Do not include a signature or unsubscribe footer; the sending system appends the mandatory company footer.";const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(c.env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+c.env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.9,responseMimeType:"application/json"}})});if(!r.ok)throw Error("Gemini copywriter "+r.status);const raw=(await r.json()).candidates?.[0]?.content?.parts?.[0]?.text||"{}";let m;try{m=JSON.parse(raw)}catch{m={subject:"Website performance notes for "+lead.domain,body:raw}};return {subject:String(m.subject||"Website performance notes for "+lead.domain).slice(0,150),body:String(m.body||"I reviewed your public website performance signals. Reply if you would like the audit details.").slice(0,5000)}};
+const fallbackCopy=lead=>{
+ const name=String(lead.name||"there").trim().split(/\\s+/)[0]||"there";
+ const domain=String(lead.domain||"your website").trim();
+ const score=Number.isFinite(Number(lead.score))?String(lead.score):"not provided";
+ return {subject:"A quick website performance opportunity for "+domain,body:"Hi "+name+",\n\nI’m reaching out from Umme Hiba AI & Software Engineering. We review public website performance signals and noticed that "+domain+" has a PageSpeed score of "+score+". That score can point to opportunities to improve loading speed and the experience visitors have on your site.\n\nWe can share a concise, no-obligation review highlighting the biggest areas worth checking first. Would it be useful if I sent over the findings for "+domain+"?\n\nIf this isn’t relevant, just reply “no thanks” and we won’t contact you again."};
+};
+export const Agent06Copywriter=async (c,lead)=>{
+ const fallback=fallbackCopy(lead);
+ try{
+  if(!c.env.GEMINI_API_KEY)throw Error("Gemini API key is not configured");
+  const prompt="Write one original plain-text B2B email (80-130 words) from Umme Hiba AI & Software Engineering. Be candid, polite, specific only to supplied facts, never claim unverified technical findings. Include a clear low-pressure question and an opt-out sentence. Contact name: "+(lead.name||"there")+". Domain: "+lead.domain+". PageSpeed score: "+lead.score+". Return only valid JSON with string fields subject and body.";
+  const url="https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key="+encodeURIComponent(c.env.GEMINI_API_KEY);
+  const response=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.7,responseMimeType:"application/json"}}),signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw Error("Gemini copywriter HTTP "+response.status);
+  const payload=await response.json();
+  const raw=payload?.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
+  if(!raw)throw Error("Gemini returned an empty draft");
+  let parsed;
+  try{parsed=JSON.parse(raw)}catch{
+   const match=raw.match(/\\{[\\s\\S]*\\}/);
+   if(!match)throw Error("Gemini response was not valid JSON");
+   parsed=JSON.parse(match[0]);
+  }
+  if(typeof parsed.subject!=="string"||typeof parsed.body!=="string"||!parsed.subject.trim()||!parsed.body.trim())throw Error("Gemini draft missing subject or body");
+  return {subject:parsed.subject.trim().slice(0,150),body:parsed.body.trim().slice(0,5000),usedFallback:false};
+ }catch(error){
+  return {...fallback,usedFallback:true,fallbackReason:String(error?.message||error).slice(0,200)};
+ }
+};
 export const Agent07Sender=async(c,lead,msg)=>{const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+c.env.RESEND_API_KEY,"content-type":"application/json","Idempotency-Key":"ummehiba-"+lead.domain},body:JSON.stringify({from:c.env.OUTREACH_FROM,to:[lead.email],subject:msg.subject,text:msg.body+"\n\nBest regards,\nTechnical Audit Team | Umme Hiba\nSoftware engineering and AI automation for ambitious businesses.\nRegistered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK\n[Unsubscribe from speed audits] "+(c.env.UNSUBSCRIBE_URL||"https://audit.ummehibatech.com/unsubscribe.html"),reply_to:c.env.OUTREACH_REPLY_TO||undefined,headers:c.env.UNSUBSCRIBE_URL?{"List-Unsubscribe":"<"+c.env.UNSUBSCRIBE_URL+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}:{}})});if(!r.ok)throw Error("Resend "+r.status);return r.json()};
 export const Agent08Suppression=async c=>{const r=await c.env.DB.prepare("SELECT email FROM unsubscribes").all();const no=new Set(r.results.map(x=>x.email.toLowerCase()));c.leads=c.leads.filter(x=>!no.has(x.email.toLowerCase()));await log(c,"08 Suppression")};
 export const Agent09RateGuard=async c=>{const r=await c.env.DB.prepare("SELECT COUNT(*) n FROM contacted_leads WHERE date(sent_at)=date('now')").first();if(Number(r.n)>=36)c.leads=[];await log(c,"09 Rate Guard","daily count "+r.n)};
