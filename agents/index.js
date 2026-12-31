@@ -68,11 +68,13 @@ export const Agent06Copywriter=async (c,lead)=>{
  try{
   if(!c.env.GEMINI_API_KEY)throw Error("Gemini API key is not configured");
   const prompt="Write one original plain-text B2B email (80-130 words) from Umme Hiba AI & Software Engineering. Be candid, polite, specific only to supplied facts, never claim unverified technical findings. Include a clear low-pressure question and an opt-out sentence. Contact name: "+(lead.name||"there")+". Domain: "+lead.domain+". PageSpeed score: "+lead.score+". Return only valid JSON with string fields subject and body.";
-  const url="https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key="+encodeURIComponent(c.env.GEMINI_API_KEY);
-  const response=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.7,responseMimeType:"application/json"}}),signal:AbortSignal.timeout(12000)});
-  if(!response.ok)throw Error("Gemini copywriter HTTP "+response.status);
-  const payload=await response.json();
-  const raw=payload?.candidates?.[0]?.content?.parts?.map(part=>part.text||"").join("").trim();
+  const url=`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${c.env.GEMINI_API_KEY}`;
+  const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]}),signal:AbortSignal.timeout(12000)});
+  const responseText=await response.text();
+  let payload;
+  try{payload=JSON.parse(responseText)}catch{throw Error("Gemini returned malformed JSON (HTTP "+response.status+")")}
+  if(!response.ok)throw Error("Gemini copywriter HTTP "+response.status+": "+String(payload?.error?.message||"request failed").slice(0,160));
+  const raw=payload?.candidates?.[0]?.content?.parts?.map(part=>typeof part?.text==="string"?part.text:"").join("").trim();
   if(!raw)throw Error("Gemini returned an empty draft");
   let parsed;
   try{parsed=JSON.parse(raw)}catch{
@@ -90,7 +92,7 @@ export const Agent07Sender=async(c,lead,msg)=>{
  if(!c.env.RESEND_API_KEY)throw Error("RESEND_API_KEY is not configured");
  const recipient=String(lead?.email||"").trim();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))throw Error("Resend recipient email is invalid");
- const payload={from:String(c.env.OUTREACH_FROM||"Umme Hiba Tech <onboarding@resend.dev>").trim(),to:[recipient],subject:String(msg?.subject||"Website performance opportunity"),text:String(msg?.body||"")+"\n\nBest regards,\nTechnical Audit Team | Umme Hiba\nSoftware engineering and AI automation for ambitious businesses.\nRegistered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK\n[Unsubscribe from speed audits] "+(c.env.UNSUBSCRIBE_URL||"https://ummehibatech.pages.dev/unsubscribe.html"),...(c.env.OUTREACH_REPLY_TO?{reply_to:c.env.OUTREACH_REPLY_TO}:{}),headers:c.env.UNSUBSCRIBE_URL?{"List-Unsubscribe":"<"+c.env.UNSUBSCRIBE_URL+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}:{}};
+ const payload={from:String(c.env.OUTREACH_FROM||"Umme Hiba Tech <onboarding@resend.dev>").trim(),to:[recipient],subject:String(msg?.subject||"Website performance opportunity"),text:String(msg?.body||"")+"\n\nBest regards,\nTechnical Audit Team | Umme Hiba\nSoftware engineering and AI automation for ambitious businesses.\nRegistered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK\nWebsite: https://audit.ummehibatech.workers.dev\n[Unsubscribe from speed audits] https://audit.ummehibatech.workers.dev/api/unsubscribe?email="+encodeURIComponent(recipient),...(c.env.OUTREACH_REPLY_TO?{reply_to:c.env.OUTREACH_REPLY_TO}:{}),headers:{"List-Unsubscribe":"<https://audit.ummehibatech.workers.dev/api/unsubscribe?email="+encodeURIComponent(recipient)+">","List-Unsubscribe-Post":"List-Unsubscribe=One-Click"}};
  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+c.env.RESEND_API_KEY,"content-type":"application/json","Idempotency-Key":"ummehiba-"+lead.domain},body:JSON.stringify(payload)});
  const responseBody=await response.text();
  if(response.status!==200&&response.status!==201){
