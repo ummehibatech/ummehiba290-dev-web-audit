@@ -150,5 +150,5 @@ export default {async fetch(req,env){
   }
   if(u.pathname==="/api/payment/verify"&&req.method==="POST")return await verifyPayment(req,env);
   return json({error:"Not found"},404)
- }catch(e){await Agent18Discord({env},"Umme Hiba auto-healer: "+String(e.message||e).slice(0,1200),"DISCORD_ERROR_URL").catch(()=>{});return json({error:e.message||"Internal error"},500)}
+ }catch(e){await Agent18Discord({env},"Umme Hiba auto-healer: "+String(e.message||e).slice(0,1800),"DISCORD_ERROR_URL").catch(()=>{});return json({error:e.message||"Internal error"},500)}
 },async scheduled(event,env,ctx){ctx.waitUntil((async()=>{await ensureD1Schema(env);return outreach(env)})())}};
