@@ -96,3 +96,11 @@ Compliance note: this provides several CAN-SPAM-style elements (accurate identit
 - `POST /api/cron` is an authenticated alias for `POST /api/outreach/run`; both require `Authorization: Bearer <CRON_SECRET>`.
 - For an existing D1 database, apply `npx wrangler d1 execute umme-hiba --remote --file=migrations/0003-deals.sql` from the `worker/` directory. For a fresh database, the current `schema.sql` includes `deals`.
 - The customer checkout and verification flow in `functions/api/[[path]].js` remains Polygon/Solana; the BSC USDT chain has not been implemented in this revision. Do not accept BSC payments until the BSC receipt verifier, wallet, token decimals, QR URI and UI are deliberately configured and tested.
+
+
+### BSC BEP-20 payment configuration
+- The checkout verifier uses Binance Smart Chain RPC `https://bsc-dataseed.binance.org/` and official USDT contract `0x55d398326f99059fF775485246999027B3197955`.
+- Configure the receiver as the Worker secret `MY_CRYPTO_WALLET` (a 20-byte EVM address). The verifier checks the USDT Transfer event, exact $199 amount using 18 decimals, receiver address, successful receipt, and at least 12 confirmations.
+- The QR uses an EIP-681 transfer URI for chain ID 56 and amount in 18-decimal base units.
+- `worker/wrangler.toml` declares D1 binding `DB` with database name `ummehiba-web-audit`. Cloudflare still requires the real D1 UUID in `database_id`; replace the placeholder before deployment. The repository integration does not have access to your Cloudflare account to discover the UUID or deploy the Worker.
+- After deployment, `GET /api/health` should return `{ "status": "HEALTHY", "d1": true, "bsc_rpc": true }` only when the DB and BSC RPC checks both pass.
