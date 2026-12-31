@@ -20,7 +20,7 @@ jobs:
           node --check worker/src/index.js
           node --check worker/src/reply.js
           node --check agents/index.js
-          node --check functions/api/[[path]].js
+          node --check 'functions/api/[[path]].js'
           node --check functions/sitemap.xml.js
           node --check functions/audit/harley-street-clinics-london.js
           node --check functions/audit/dubai-luxury-real-estate.js
