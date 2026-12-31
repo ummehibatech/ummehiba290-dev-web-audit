@@ -4,9 +4,9 @@ Public client domain: **https://ummehibatech.pages.dev**. The Pages site is the 
 
 ## Setup
 1. Connect Cloudflare Pages to this repository with build command empty and output directory `public`.
-2. In Pages → Settings → Functions → Variables and Secrets, add the secret `WORKER_API_URL` containing the private Worker origin (the workers.dev URL). Never put this URL in `public/` or browser code.
+2. In Pages → Settings → Functions → Variables and Secrets, add secrets `WORKER_API_URL` (private Worker origin) and `WORKER_PROXY_SECRET` (a long random value). Never put either in `public/` or browser code.
 3. Deploy the Worker from `worker/` with its D1 binding and Worker secrets configured.
-4. Set GitHub Actions secret `ORCHESTRATOR_URL` to the Worker origin for CRON only, plus `CRON_SECRET`. Set the GitHub Actions variable `SITE_URL` to `https://ummehibatech.pages.dev`.
+4. Set the same random value as `PAGES_PROXY_SECRET` in Worker secrets. Set GitHub Actions secret `ORCHESTRATOR_URL` to the Worker origin for CRON only, plus `CRON_SECRET`. Set the GitHub Actions variable `SITE_URL` to `https://ummehibatech.pages.dev`.
 5. Keep Worker variables `SITE_URL` and `PUBLIC_PAYMENT_URL` set to `https://ummehibatech.pages.dev`, and `UNSUBSCRIBE_URL` set to `https://ummehibatech.pages.dev/unsubscribe.html`.
 
 ## Public API
