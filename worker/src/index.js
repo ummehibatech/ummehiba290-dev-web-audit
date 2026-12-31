@@ -76,7 +76,7 @@ async function importProspects(req,env){
 async function gemini(env,prompt){const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed "+r.status);return (await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||""}
 async function notifyCEO(env,runNo,status,targets,sent){
  const revenue=await env.DB.prepare("SELECT COALESCE(SUM(CAST(amount AS REAL)),0) AS total FROM payments WHERE date(created_at)=date('now') AND status='confirmed'").first();
- const targetLines=(targets||[]).slice(0,8).map(x=>String(x.domain||"unknown")+" — "+(x.score??"N/A")+"/100").join("\\n")||"No eligible targets this run";
+ const targetLines=(targets||[]).slice(0,8).map(x=>String(x.domain||"unknown")+" — "+(x.score??"N/A")+"/100").join("\n")||"No eligible targets this run";
  const embed={title:"Umme Hiba & Partners · CEO Run Report",description:"🚀 Run #"+runNo+" / 12 · "+status,color:status==="complete"?5763719:status==="idle"?9807270:15548997,fields:[
   {name:"🌐 Discovered targets & prospect scores",value:targetLines.slice(0,1024),inline:false},
   {name:"✉️ Emails dispatched",value:String((sent||[]).length)+" · simulated human jitter 180–420s",inline:true},
