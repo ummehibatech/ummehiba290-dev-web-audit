@@ -13,9 +13,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node scripts/send-opt-in-outreach.mjs
+      - name: Normalize outreach configuration
         env:
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          OUTREACH_FROM: ${{ secrets.OUTREACH_FROM }}
-          OUTREACH_REPLY_TO: ${{ vars.OUTREACH_REPLY_TO }}
-          SITE_URL: ${{ vars.SITE_URL }}
+          RESEND_API_KEY_INPUT: ${{ secrets.RESEND_API_KEY }}
+          OUTREACH_FROM_INPUT: ${{ secrets.OUTREACH_FROM || 'onboarding@resend.dev' }}
+          OUTREACH_REPLY_TO_INPUT: ${{ vars.OUTREACH_REPLY_TO }}
+          SITE_URL_INPUT: ${{ vars.SITE_URL || secrets.SITE_URL || secrets.ORCHESTRATOR_URL }}
+        run: |
+          set -euo pipefail
+          trim() {
+            printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+          }
+          echo "RESEND_API_KEY=$(trim "${RESEND_API_KEY_INPUT}")" >> "$GITHUB_ENV"
+          echo "OUTREACH_FROM=$(trim "${OUTREACH_FROM_INPUT}")" >> "$GITHUB_ENV"
+          echo "OUTREACH_REPLY_TO=$(trim "${OUTREACH_REPLY_TO_INPUT}")" >> "$GITHUB_ENV"
+          echo "SITE_URL=$(trim "${SITE_URL_INPUT}")" >> "$GITHUB_ENV"
+      - name: Send opt-in outreach
+        run: node scripts/send-opt-in-outreach.mjs
+        env:
+          RESEND_API_KEY: ${{ env.RESEND_API_KEY }}
+          OUTREACH_FROM: ${{ env.OUTREACH_FROM }}
+          OUTREACH_REPLY_TO: ${{ env.OUTREACH_REPLY_TO }}
+          SITE_URL: ${{ env.SITE_URL }}
