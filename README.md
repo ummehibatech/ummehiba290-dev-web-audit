@@ -105,3 +105,37 @@ Compliance note: this provides several CAN-SPAM-style elements (accurate identit
 - The QR uses an EIP-681 transfer URI for chain ID 56 and amount in 18-decimal base units.
 - `worker/wrangler.toml` declares D1 binding `DB` with database name `ummehiba-web-audit` and database UUID `72403ca3-3ff7-47b1-805a-a791ab2719eb`. The live binding and deployment still need Cloudflare dashboard/runtime verification.
 - After deployment, `GET /api/health` should return `{ "status": "HEALTHY", "d1": true, "bsc_rpc": true }` only when the DB and BSC RPC checks both pass.
+
+
+## Current master-upgrade implementation (1 January 2027)
+
+This section supersedes earlier references above where they conflict with the current BSC BEP-20 implementation.
+
+### Public legal and SEO routes
+- `public/privacy.html` and `public/terms.html` use the dark brand styling. They are review drafts, not a legal opinion or certification of UK GDPR, DPA 2018, PECR or CAN-SPAM compliance.
+- The Privacy Policy describes the current audit data, optional marketing consent, PageSpeed Insights, Gemini, Resend, Cloudflare and Discord processing. A documented retention schedule, confirmed legal controller identity and privacy contact still need business/legal confirmation.
+- The Terms explain that generated code is advisory and must be tested in staging. No automated production changes are made to customer sites.
+- `public/index.html` contains Schema.org `ProfessionalService` and `SoftwareApplication` JSON-LD.
+- `functions/sitemap.xml.js` dynamically serves `/sitemap.xml`; Pages Functions under `functions/audit/` serve the three keyword routes. `public/robots.txt` points crawlers to the sitemap. The Worker also has equivalent sitemap and landing-route handlers for direct Worker access.
+
+### Paid package delivery
+- After a verified $199 BSC BEP-20 USDT transfer tied to a real audit reference, the Worker generates a Gemini-assisted, reviewable optimization package using the stored audit metrics.
+- Package content includes CSS/JavaScript suggestions, Apache/Nginx/Cloudflare caching guidance and WordPress, Shopify, Webflow and custom HTML setup notes.
+- A random 256-bit token is stored as a SHA-256 hash in D1. Its download URL is valid for seven days and can be redeemed once. The UI reveals a download link after confirmation; the email includes the package and a payment receipt attachment.
+- The attached receipt is explicitly **not a statutory VAT invoice**. Do not describe it as a tax invoice until the supplier's exact legal entity, company number, VAT registration status/number and required invoice details have been verified and incorporated.
+- If email delivery fails after payment confirmation, the download link is still returned to the browser and an error alert is attempted.
+
+### Enterprise inbound negotiation
+- `POST /api/inbound/reply` remains protected by `INBOUND_WEBHOOK_SECRET`.
+- Messages mentioning custom portal/software development, booking or appointment systems, enterprise work, retainers or priority sprints are routed to a Gemini proposal path.
+- Indicative ranges are $1,800–$3,000 standard and $2,250–$3,750 priority. The proposal links to BSC USDT wallet/QR details for the minimum indicative retainer and explicitly says not to pay until scope and retainer are agreed in writing.
+- Important limitation: the enterprise payment-details link is a wallet/QR display, not an enterprise order, quote acceptance or amount-specific on-chain verification workflow. Enterprise deposits are not automatically reconciled to a signed statement of work.
+
+### Scheduler and operations
+- `.github/workflows/agent-orchestrator.yml` remains active with `0 */2 * * *`. A D1-backed UTC daily guard permits at most 12 orchestration invocations per day; manual dispatches also consume a slot.
+- Agent 13 retains the 180–420 second inter-message pacing. Outreach remains consent-gated and suppresses unsubscribed contacts.
+- Agent 20 writes a run event and posts a Discord embed with run number, discovered prospect scores, dispatch count, pacing and confirmed payment revenue for the UTC day. Prospect scores are not fresh PageSpeed audit scores; the outreach pipeline does not run a new PageSpeed audit for every discovered prospect.
+- Payment success posts a Discord celebration embed. Unhandled Worker errors attempt an alert to `DISCORD_ERROR_URL`; retries are bounded to the existing Agent 19 retry paths and GitHub curl retries, not a guarantee of automatic recovery from every failure.
+
+### Production verification still required
+The latest source is committed to `main`, and JavaScript syntax checks were performed against the Worker, inbound handler, Pages Functions and browser script. This does not prove runtime correctness. Cloudflare deployment, Pages routing, live D1 migrations, webhook secrets, Resend attachment delivery, BSC wallet configuration, Discord delivery and a live end-to-end payment/download test remain unverified. The most recent observed scheduled Actions run before this upgrade had failed; a new post-upgrade run has not yet been observed.
