@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ummehibatech.pages.dev/sitemap.xml
