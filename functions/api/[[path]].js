@@ -1,9 +1,59 @@
-const reply=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{"content-type":"application/json","cache-control":"no-store"}});
-const badUrl=v=>{try{const u=new URL(v);return !["https:","http:"].includes(u.protocol)||u.username||u.password||["localhost","127.0.0.1","0.0.0.0"].includes(u.hostname)||u.hostname.endsWith(".local")}catch{return true}};
-async function ai(env,prompt){if(!env.GEMINI_API_KEY)return null;const model=env.GEMINI_MODEL||"gemini-2.5-flash";const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:"application/json",temperature:.2}})});if(!r.ok)throw Error("Gemini API unavailable");const d=await r.json();return JSON.parse((d.candidates?.[0]?.content?.parts?.[0]?.text||"{}").replace(/```json|\`\`\`/g,""))}
-async function rpc(env,url,method,params){const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});const d=await r.json();if(!r.ok||d.error)throw Error("Blockchain RPC unavailable");return d.result}
-export async function onRequest({request,env}){const path=new URL(request.url).pathname;try{
-if(path==="/api/audit"&&request.method==="POST"){const {url}=await request.json();if(badUrl(url))return reply({error:"Please enter a valid public website URL."},400);const u=new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");u.searchParams.set("url",url);u.searchParams.set("strategy","mobile");u.searchParams.set("category","performance");if(env.PAGESPEED_API_KEY)u.searchParams.set("key",env.PAGESPEED_API_KEY);const r=await fetch(u);if(!r.ok)return reply({error:"PageSpeed could not scan this site."},502);const d=await r.json(),a=d.lighthouseResult?.audits||{},score=d.lighthouseResult?.categories?.performance?.score;const metrics={performance:score==null?null:Math.round(score*100),lcp:a["largest-contentful-paint"]?.numericValue==null?null:+(a["largest-contentful-paint"].numericValue/1000).toFixed(2),inp:a["interaction-to-next-paint"]?.numericValue==null?null:Math.round(a["interaction-to-next-paint"].numericValue),cls:a["cumulative-layout-shift"]?.numericValue??null};const opp=Object.values(a).filter(x=>x?.details?.type==="opportunity"&&x.score!==null&&x.score<.9).slice(0,8);let analysis={summary:"Measured PageSpeed data indicates the following opportunities. No conversion or revenue loss is inferred.",findings:opp.map(x=>({title:x.title,priority:x.score<.5?"HIGH":"MEDIUM",explanation:[x.description,x.displayValue].filter(Boolean).join(" — ")}))};try{const x=await ai(env,"Explain these actual website performance metrics. Do not invent losses, scores or claims. Return JSON {summary,findings:[{title,priority,explanation}]}. Metrics: "+JSON.stringify(metrics)+" Opportunities: "+JSON.stringify(opp.map(x=>({title:x.title,description:x.description,displayValue:x.displayValue}))));if(x?.summary)analysis=x}catch{}const auditId=crypto.randomUUID();await env.AUDIT_KV.put("audit:"+auditId,JSON.stringify({url,metrics,analysis}),{expirationTtl:86400});return reply({auditId,url,metrics,analysis})}
-if((path==="/api/payment-details"||path==="/api/payment/details")&&(request.method==="POST"||request.method==="GET")){let auditId;if(request.method==="POST")({auditId}=await request.json());if(auditId&&!await env.AUDIT_KV.get("audit:"+auditId))return reply({error:"Audit not found."},404);const address=String(env.MY_CRYPTO_WALLET||"");if(!/^0x[0-9a-fA-F]{40}$/.test(address))return reply({error:"MY_CRYPTO_WALLET is not configured correctly."},503);const amount=env.PRICE_USD||"199";const uri="ethereum:0x55d398326f99059fF775485246999027B3197955@56/transfer?address="+address+"&uint256="+(BigInt(amount)*10n**18n).toString();return reply({address,amount,network:"BSC BEP-20",token:"USDT",paymentLabel:"Pay $199 USDT (BEP-20 BSC Network)",qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=220x220&data="+encodeURIComponent(uri)})}
-if((path==="/api/verify-payment"||path==="/api/payment/verify")&&request.method==="POST"){const {auditId,txHash}=await request.json();if(!auditId||!/^0x[0-9a-fA-F]{64}$/.test(txHash||""))return reply({error:"Missing or invalid BSC transaction hash."},400);const raw=await env.AUDIT_KV.get("audit:"+auditId);if(!raw)return reply({error:"Audit expired."},404);const wallet=String(env.MY_CRYPTO_WALLET||"");if(!/^0x[0-9a-fA-F]{40}$/.test(wallet))return reply({error:"MY_CRYPTO_WALLET is not configured correctly."},503);const used="tx:bsc:"+txHash.toLowerCase();if(await env.AUDIT_KV.get(used))return reply({error:"Transaction already claimed."},409);const rpcUrl="https://bsc-dataseed.binance.org/";const call=async(method,params)=>{const r=await fetch(rpcUrl,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});const j=await r.json();if(!r.ok||j.error)throw Error("BSC RPC unavailable");return j.result};const receipt=await call("eth_getTransactionReceipt",[txHash]);if(!receipt||receipt.status!=="0x1")return reply({status:"pending"});const head=BigInt(await call("eth_blockNumber",[]));if(head-BigInt(receipt.blockNumber)<12n)return reply({status:"pending",message:"Waiting for 12 BSC confirmations"});const to="0x"+wallet.slice(2).toLowerCase().padStart(64,"0");const topic="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";const token="0x55d398326f99059fF775485246999027B3197955".toLowerCase();const exact=BigInt(env.PRICE_USD||"199")*10n**18n;const ok=(receipt.logs||[]).some(l=>l.address?.toLowerCase()===token&&l.topics?.[0]===topic&&l.topics?.[2]?.toLowerCase()===to&&BigInt(l.data)===exact);if(!ok)return reply({status:"pending",message:"No exact $199 BSC USDT transfer to configured wallet was found."});await env.AUDIT_KV.put(used,auditId,{expirationTtl:31536000});const audit=JSON.parse(raw);let pack={summary:"BSC BEP-20 USDT payment confirmed. Review this implementation plan with your developer.",files:[{path:"optimization-plan.md",purpose:"Prioritized optimization checklist",content:"Review PageSpeed findings. Optimize image formats and dimensions, defer non-critical JavaScript, reduce unused CSS, configure long-lived immutable caching for versioned assets, and validate changes in staging."}]};try{const g=await ai(env,"Create a safe, reviewable optimization package as JSON {summary,files:[{path,purpose,content}]}. Never include secrets, destructive scripts, or production deployment commands. Site and measured audit: "+JSON.stringify(audit));if(g?.files)pack=g}catch{}const corporateHeader="Umme Hiba AI & Software Engineering\\nSoftware engineering and AI automation for ambitious businesses.\\nRegistered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\\n\\n";pack.summary=corporateHeader+pack.summary;pack.files=(pack.files||[]).map(f=>({...f,content:corporateHeader+(f.content||"")}));const id=crypto.randomUUID();await env.AUDIT_KV.put("result:"+id,JSON.stringify(pack),{expirationTtl:604800});return reply({status:"confirmed",network:"BSC BEP-20",resultUrl:"/api/result?id="+id})}if(path==="/api/result"&&request.method==="GET"){const id=new URL(request.url).searchParams.get("id"),v=await env.AUDIT_KV.get("result:"+id);return v?new Response(v,{headers:{"content-type":"application/json","content-disposition":'attachment; filename="optimization-package.json"',"cache-control":"no-store"}}):reply({error:"Result not found."},404)}
-return reply({error:"Not found."},404)}catch(e){return reply({error:e.message||"Server error"},500)}}
+// Pages is the public API gateway. The Worker URL is kept server-side in
+// the Pages Functions secret WORKER_API_URL and is never sent to browsers.
+export async function onRequest({request, env}) {
+  let workerOrigin;
+  try {
+    workerOrigin = new URL(String(env.WORKER_API_URL || "").trim());
+  } catch {
+    return new Response(JSON.stringify({ error: "API gateway is not configured." }), {
+      status: 503,
+      headers: { "content-type": "application/json", "cache-control": "no-store" }
+    });
+  }
+
+  if (workerOrigin.protocol !== "https:" || workerOrigin.username || workerOrigin.password) {
+    return new Response(JSON.stringify({ error: "API gateway configuration is invalid." }), {
+      status: 503,
+      headers: { "content-type": "application/json", "cache-control": "no-store" }
+    });
+  }
+
+  const incoming = new URL(request.url);
+  const upstream = new URL(incoming.pathname + incoming.search, workerOrigin.origin);
+  const headers = new Headers(request.headers);
+  headers.set("x-forwarded-host", incoming.host);
+  headers.set("x-forwarded-proto", incoming.protocol.slice(0, -1));
+
+  let upstreamRequest;
+  try {
+    upstreamRequest = new Request(upstream.toString(), {
+      method: request.method,
+      headers,
+      body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
+      redirect: "manual"
+    });
+  } catch {
+    return new Response(JSON.stringify({ error: "Unable to forward API request." }), {
+      status: 400,
+      headers: { "content-type": "application/json", "cache-control": "no-store" }
+    });
+  }
+
+  const response = await fetch(upstreamRequest);
+  const responseHeaders = new Headers(response.headers);
+  const location = responseHeaders.get("location");
+  if (location) {
+    try {
+      const redirectUrl = new URL(location, workerOrigin.origin);
+      if (redirectUrl.origin === workerOrigin.origin) {
+        responseHeaders.set("location", incoming.origin + redirectUrl.pathname + redirectUrl.search + redirectUrl.hash);
+      }
+    } catch {}
+  }
+  responseHeaders.set("cache-control", "no-store");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: responseHeaders
+  });
+}
