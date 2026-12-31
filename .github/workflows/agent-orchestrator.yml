@@ -13,31 +13,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Validate orchestration secrets
+      - name: Sanitize and validate orchestration secrets
+        id: config
         env:
           ORCHESTRATOR_URL: ${{ secrets.ORCHESTRATOR_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -euo pipefail
-          if [[ -z "${ORCHESTRATOR_URL}" ]]; then
-            echo "::error::GitHub Secret ORCHESTRATOR_URL is missing."
+          CLEAN_URL="$(printf '%s' "${ORCHESTRATOR_URL}" | sed -e 's/[[:space:]]//g' -e 's#/api/outreach/run/*$##' -e 's#/api/cron/*$##' -e 's#/*$##')"
+          CLEAN_CRON_SECRET="$(printf '%s' "${CRON_SECRET}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          if [[ -z "${CLEAN_URL}" ]]; then
+            echo "::error::GitHub Secret ORCHESTRATOR_URL is missing or empty after sanitization."
             exit 1
           fi
-          if [[ -z "${CRON_SECRET}" ]]; then
-            echo "::error::GitHub Secret CRON_SECRET is missing."
+          if [[ -z "${CLEAN_CRON_SECRET}" ]]; then
+            echo "::error::GitHub Secret CRON_SECRET is missing or empty after trimming."
             exit 1
           fi
-          if [[ ! "${ORCHESTRATOR_URL}" =~ ^https://[^/]+/?$ ]]; then
-            echo "::error::ORCHESTRATOR_URL must be an HTTPS Worker base URL without an API path."
+          if [[ ! "${CLEAN_URL}" =~ ^https://[^/]+$ ]]; then
+            echo "::error::ORCHESTRATOR_URL must resolve to an HTTPS Worker base URL."
             exit 1
           fi
+          echo "base_url=${CLEAN_URL}" >> "$GITHUB_OUTPUT"
       - name: Invoke consent-based outreach orchestrator
         env:
-          ORCHESTRATOR_URL: ${{ secrets.ORCHESTRATOR_URL }}
+          ORCHESTRATOR_URL: ${{ steps.config.outputs.base_url }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -euo pipefail
-          BASE_URL="${ORCHESTRATOR_URL%/}"
-          curl --fail-with-body --retry 2 --retry-delay 10 --max-time 2400 --request POST "${BASE_URL}/api/outreach/run" \
-            --header "Authorization: Bearer ${CRON_SECRET}" \
+          CLEAN_CRON_SECRET="$(printf '%s' "${CRON_SECRET}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          curl --fail-with-body --retry 2 --retry-delay 10 --max-time 2400 --request POST "${ORCHESTRATOR_URL}/api/outreach/run" \
+            --header "Authorization: Bearer ${CLEAN_CRON_SECRET}" \
             --header "Content-Type: application/json"
