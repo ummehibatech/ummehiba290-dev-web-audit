@@ -33,7 +33,7 @@ async function replenishProspects(c,lowWatermark){
  return {added,reason:"authenticated source checked"};
 }
 export const Agent01Scout=async c=>{
- const threshold=Math.max(3,Math.min(500,Number.parseInt(c.env.PROSPECT_LOW_WATERMARK||"10",10)||10));
+ const threshold=Math.max(3,Math.min(500,Number.parseInt(c.env.PROSPECT_LOW_WATERMARK||"3",10)||3));
  const count=await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM prospects p
  WHERE p.consent=1 AND p.email<>'' AND p.score<50 AND p.consented_at IS NOT NULL
  AND NOT EXISTS (SELECT 1 FROM contacted_leads cl WHERE lower(cl.domain)=lower(p.domain))
