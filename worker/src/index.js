@@ -48,11 +48,19 @@ export default {async fetch(req,env){
  const u=new URL(req.url);
  try{
   if(u.pathname==="/api/health"&&req.method==="GET"){
-   let d1=false,bsc_rpc=false;
-   try{await env.DB.prepare("SELECT 1 AS ok").first();const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('contacted_leads','deals','payments')").all();const names=new Set((rows.results||[]).map(x=>x.name));d1=names.has("contacted_leads")&&names.has("deals")&&names.has("payments")}catch{}
+   let d1Status=false,d1Error=null,bsc_rpc=false;
+   try{
+    const test=await env.DB.prepare("SELECT 1 as ok").first();
+    d1Status=!!(test&&test.ok===1);
+    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('contacted_leads','deals','payments')").all();
+    const names=new Set((rows.results||[]).map(x=>x.name));
+    d1Status=d1Status&&names.has("contacted_leads")&&names.has("deals")&&names.has("payments");
+   }catch(err){
+    d1Error=err.message||String(err);
+   }
    try{bsc_rpc=(await rpc("eth_chainId",[]))==="0x38"}catch{}
-   const healthy=d1&&bsc_rpc;
-   return json({status:healthy?"HEALTHY":"UNHEALTHY",d1,bsc_rpc},healthy?200:503)
+   const healthy=d1Status&&bsc_rpc;
+   return json({status:healthy?"HEALTHY":"UNHEALTHY",d1:d1Status,d1Error,bsc_rpc},healthy?200:503)
   }
   if((u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await outreach(env)}
   if(u.pathname==="/api/unsubscribe"&&req.method==="POST"){const body=await req.json();const email=String(body.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Valid email required"},400);await env.DB.prepare("INSERT OR IGNORE INTO unsubscribes(email) VALUES(?)").bind(email).run();return json({status:"unsubscribed"})}
