@@ -68,7 +68,7 @@ export const Agent06Copywriter=async (c,lead)=>{
  try{
   if(!c.env.GEMINI_API_KEY)throw Error("Gemini API key is not configured");
   const prompt="Write one original plain-text B2B email (80-130 words) from Umme Hiba AI & Software Engineering. Be candid, polite, specific only to supplied facts, never claim unverified technical findings. Include a clear low-pressure question and an opt-out sentence. Contact name: "+(lead.name||"there")+". Domain: "+lead.domain+". PageSpeed score: "+lead.score+". Return only valid JSON with string fields subject and body.";
-  const url=`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${c.env.GEMINI_API_KEY}`;
+  const url=`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${c.env.GEMINI_API_KEY}`;
   const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]}),signal:AbortSignal.timeout(12000)});
   const responseText=await response.text();
   let payload;
