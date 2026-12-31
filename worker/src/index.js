@@ -43,7 +43,13 @@ async function verifyPayment(req,env){
 export default {async fetch(req,env){
  const u=new URL(req.url);
  try{
-  if(u.pathname==="/api/outreach/run"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await outreach(env)}
+  if(u.pathname==="/api/health"&&req.method==="GET"){
+   const checks={DB:!!env.DB,GEMINI_API_KEY:!!env.GEMINI_API_KEY,RESEND_API_KEY:!!env.RESEND_API_KEY,CRON_SECRET:!!env.CRON_SECRET,MY_CRYPTO_WALLET:!!env.MY_CRYPTO_WALLET,POLYGON_RPC_URL:!!env.POLYGON_RPC_URL,POLYGON_USDT_CONTRACT:!!env.POLYGON_USDT_CONTRACT,DISCORD_RUN_URL:!!env.DISCORD_RUN_URL,DISCORD_DEALS_URL:!!env.DISCORD_DEALS_URL,DISCORD_ERROR_URL:!!env.DISCORD_ERROR_URL};
+   let tables={contacted_leads:false,deals:false};let dbError=null;
+   try{const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('contacted_leads','deals')").all();for(const row of rows.results||[])if(row.name in tables)tables[row.name]=true}catch(e){dbError=String(e.message||e)}
+   return json({status:Object.values(checks).every(Boolean)&&Object.values(tables).every(Boolean)?"ok":"degraded",checks,tables,dbError},Object.values(checks).every(Boolean)&&Object.values(tables).every(Boolean)?200:503)
+  }
+  if((u.pathname==="/api/outreach/run"||u.pathname==="/api/cron")&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.CRON_SECRET)return json({error:"Unauthorized"},401);return await outreach(env)}
   if(u.pathname==="/api/unsubscribe"&&req.method==="POST"){const body=await req.json();const email=String(body.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Valid email required"},400);await env.DB.prepare("INSERT OR IGNORE INTO unsubscribes(email) VALUES(?)").bind(email).run();return json({status:"unsubscribed"})}
   if(u.pathname==="/api/inbound/reply"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.INBOUND_WEBHOOK_SECRET)return json({error:"Unauthorized"},401);return await handleInbound(req,env)}
   if(u.pathname==="/api/payment/details"&&req.method==="GET"){if(!env.POLYGON_RECEIVER)return json({error:"POLYGON_RECEIVER not configured"},503);const uri="ethereum:"+env.USDT_POLYGON_CONTRACT+"@137/transfer?address="+env.POLYGON_RECEIVER+"&uint256="+(BigInt(env.PRICE_USD||"199")*1000000n).toString();return json({network:"Polygon",token:"USDT",amount:env.PRICE_USD||"199",address:env.POLYGON_RECEIVER,qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=260x260&data="+encodeURIComponent(uri)})}
