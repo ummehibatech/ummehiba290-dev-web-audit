@@ -1,6 +1,58 @@
 // Umme Hiba: 20 explicit, wired pipeline agents. Outreach is opt-in only.
 const log=async(c,n,e="ok")=>c.env.DB.prepare("INSERT INTO agent_events(agent,event) VALUES(?,?)").bind(n,e).run();
-export const Agent01Scout=async c=>{const r=await c.env.DB.prepare("SELECT domain,email,name,score,consent,consented_at FROM prospects WHERE consent=1 AND email<>'' AND score<50 ORDER BY score ASC LIMIT 50").all();c.leads=r.results;await log(c,"01 Scout","loaded "+c.leads.length);};
+
+const validEmail=email=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const normalizeDomain=value=>String(value||"").trim().toLowerCase().replace(/^https?:\/\//,"").split("/")[0].replace(/^www\./,"");
+async function replenishProspects(c,lowWatermark){
+ const source=String(c.env.PROSPECT_SOURCE_URL||"").trim();
+ const token=String(c.env.PROSPECT_SOURCE_TOKEN||"").trim();
+ if(!source)return {added:0,reason:"PROSPECT_SOURCE_URL not configured"};
+ let url;
+ try{url=new URL(source)}catch{return {added:0,reason:"PROSPECT_SOURCE_URL is invalid"}}
+ if(url.protocol!=="https:")return {added:0,reason:"Prospect source must use HTTPS"};
+ if(!token)return {added:0,reason:"PROSPECT_SOURCE_TOKEN not configured"};
+ const response=await fetch(url.toString(),{method:"GET",headers:{authorization:"Bearer "+token,accept:"application/json"},signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw Error("Prospect source returned HTTP "+response.status);
+ const payload=await response.json();
+ const prospects=Array.isArray(payload)?payload:payload.prospects;
+ if(!Array.isArray(prospects))throw Error("Prospect source response must be an array or {prospects:[]}");
+ let added=0;
+ for(const item of prospects.slice(0,Math.max(50,lowWatermark*5))){
+  const domain=normalizeDomain(item.domain||item.website);
+  const email=String(item.email||"").trim().toLowerCase();
+  const name=String(item.name||"").trim().slice(0,200);
+  const score=Number(item.score);
+  const consent=item.consent===true||item.consent===1;
+  const consentedAt=String(item.consented_at||"").trim();
+  if(!domain||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(domain)||!validEmail(email))continue;
+  if(!consent||!consentedAt||!Number.isFinite(Date.parse(consentedAt)))continue;
+  if(!Number.isInteger(score)||score<0||score>=50)continue;
+  const result=await c.env.DB.prepare("INSERT OR IGNORE INTO prospects(domain,email,name,score,consent,consented_at) VALUES(?,?,?,?,1,?)").bind(domain,email,name||null,score,consentedAt).run();
+  added+=Number(result.meta?.changes||0);
+ }
+ return {added,reason:"authenticated source checked"};
+}
+export const Agent01Scout=async c=>{
+ const threshold=Math.max(3,Math.min(500,Number.parseInt(c.env.PROSPECT_LOW_WATERMARK||"10",10)||10));
+ const count=await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM prospects p
+ WHERE p.consent=1 AND p.email<>'' AND p.score<50 AND p.consented_at IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM contacted_leads cl WHERE lower(cl.domain)=lower(p.domain))
+ AND NOT EXISTS (SELECT 1 FROM outreach_claims oc WHERE lower(oc.domain)=lower(p.domain))
+ AND NOT EXISTS (SELECT 1 FROM unsubscribes u WHERE lower(u.email)=lower(p.email))`).first();
+ let replenishment={added:0,reason:"watermark satisfied"};
+ if(Number(count?.n||0)<threshold){
+  try{replenishment=await replenishProspects(c,threshold-Number(count?.n||0))}
+  catch(error){replenishment={added:0,reason:"source error: "+String(error.message||error).slice(0,300)}}
+ }
+ const r=await c.env.DB.prepare(`SELECT p.domain,p.email,p.name,p.score,p.consent,p.consented_at FROM prospects p
+ WHERE p.consent=1 AND p.email<>'' AND p.score<50 AND p.consented_at IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM contacted_leads cl WHERE lower(cl.domain)=lower(p.domain))
+ AND NOT EXISTS (SELECT 1 FROM outreach_claims oc WHERE lower(oc.domain)=lower(p.domain))
+ AND NOT EXISTS (SELECT 1 FROM unsubscribes u WHERE lower(u.email)=lower(p.email))
+ ORDER BY p.score ASC LIMIT 50`).all();
+ c.leads=r.results||[];
+ await log(c,"01 Scout","loaded "+c.leads.length+"; replenished "+replenishment.added+"; "+replenishment.reason);
+};
 export const Agent02Validator=async c=>{c.leads=c.leads.filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.email)&&/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(x.domain)&&x.consented_at);await log(c,"02 Validator","valid "+c.leads.length)};
 export const Agent03Auditor=async c=>{c.leads=c.leads.filter(x=>Number.isInteger(Number(x.score))&&Number(x.score)>=0&&Number(x.score)<50).map(x=>({...x,domain:x.domain.toLowerCase().replace(/^https?:\/\//,"").replace(/\/$/,"")}));await log(c,"03 Auditor","score gate "+c.leads.length)};
 export const Agent04Filter=async c=>{c.leads=c.leads.filter(x=>x.consent===1);await log(c,"04 Filter","consent verified")};
