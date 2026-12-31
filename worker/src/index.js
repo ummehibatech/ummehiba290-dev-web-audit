@@ -14,7 +14,20 @@ CREATE INDEX IF NOT EXISTS idx_agent_events_created_at ON agent_events(created_a
 CREATE TABLE IF NOT EXISTS unsubscribes (email TEXT PRIMARY KEY,created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS inbound_messages (message_id TEXT PRIMARY KEY,email TEXT NOT NULL,domain TEXT,received_at TEXT DEFAULT (datetime('now')));
 `;
-async function ensureD1Schema(env){if(!env.DB)throw Error("D1 binding env.DB is not configured");await env.DB.exec(D1_SCHEMA);}
+async function ensureD1Schema(env){
+ if(!env.DB)throw Error("D1 binding env.DB is not configured");
+ await env.DB.exec(D1_SCHEMA);
+ // CREATE TABLE IF NOT EXISTS does not upgrade an older agent_events table.
+ // Inspect its live columns and add only the missing fields, preserving prior rows.
+ const info=await env.DB.prepare("PRAGMA table_info(agent_events)").all();
+ const columns=new Set((info.results||[]).map(row=>row.name));
+ for(const [name,type] of [["agent","TEXT"],["event","TEXT"],["created_at","TEXT"]]){
+  if(!columns.has(name)){
+   await env.DB.exec("ALTER TABLE agent_events ADD COLUMN "+name+" "+type);
+  }
+ }
+ await env.DB.exec("CREATE INDEX IF NOT EXISTS idx_agent_events_created_at ON agent_events(created_at)");
+}
 async function gemini(env,prompt){const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed "+r.status);return (await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||""}
 async function outreach(env){
  const c={env,leads:[]};for(const fn of [Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent14BatchSizer])await fn(c);
