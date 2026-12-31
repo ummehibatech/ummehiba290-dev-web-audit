@@ -10,7 +10,7 @@ async function send(env,to,subject,text){
  if(!r.ok)throw Error("Resend reply failed: "+r.status);
  return r.json();
 }
-const cleanDomain=value=>String(value||"").trim().toLowerCase().replace(/^https?:\\/\\//,"").split("/")[0].replace(/^www\\./,"");
+const cleanDomain=value=>{let d=String(value||"").trim().toLowerCase().replace("https://","").replace("http://","").split("/")[0];return d.startsWith("www.")?d.slice(4):d};
 export async function handleInbound(req,env){
  const body=await req.json();
  const id=body.message_id||body.id||body.email_id;
@@ -28,7 +28,7 @@ export async function handleInbound(req,env){
   const priority=/priority|sprint/i.test(text);
   const range=priority?"$2,250–$3,750":"$1,800–$3,000";
   const retainer=priority?2250:1800;
-  const paymentUrl=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\\/$/,"")+"/api/payment/details?amount="+retainer;
+  const siteBase=String(env.SITE_URL||"https://ummehibatech.pages.dev");const paymentUrl=(siteBase.endsWith("/")?siteBase.slice(0,-1):siteBase)+"/api/payment/details?amount="+retainer;
   const prompt="Write a concise executive proposal email for Umme Hiba & Partners. The prospect domain is "+domain+". Their message is: "+text+". Include a practical scope breakdown for custom portal development, booking systems or priority engineering as applicable; discovery and confirmation milestones; deliverables; a realistic indicative timeline explicitly subject to discovery; review, QA and handover; standard delivery range $1,800–$3,000 USD or priority sprint range $2,250–$3,750 USD (choose the range based on whether priority/sprint was requested). Do not promise outcomes, invent a fixed delivery date, or imply work starts before written scope approval. Say the linked BSC USDT payment details are an indicative retainer starting amount only and payment should be made only after both parties approve the scope and retainer in writing. Return plain text only, no fabricated client details.";
   try{answer=await gemini(env,prompt)}catch{answer="Thank you for outlining your enterprise requirements. We can scope a bespoke solution with discovery, architecture, implementation, QA and handover. Indicative standard delivery is $1,800–$3,000 USD; priority sprint delivery is $2,250–$3,750 USD. Timeline and milestones depend on discovery and written scope approval. A member of our engineering team will confirm the deliverables and retainer before any payment is due."}
   subject="Executive engineering proposal for "+domain;
