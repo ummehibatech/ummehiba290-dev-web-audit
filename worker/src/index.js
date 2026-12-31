@@ -2,6 +2,19 @@ import {ALL_AGENTS,Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Ag
 import {handleInbound} from "./reply.js";
 const json=(x,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{"content-type":"application/json","cache-control":"no-store"}});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const D1_SCHEMA=`
+CREATE TABLE IF NOT EXISTS contacted_leads (domain TEXT PRIMARY KEY,email TEXT NOT NULL,score INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'sent',sent_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS deals (id TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,currency TEXT NOT NULL DEFAULT 'USDT',network TEXT NOT NULL,tx_hash TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS payments (tx_hash TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS outreach_claims (domain TEXT PRIMARY KEY,claimed_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS prospects (domain TEXT PRIMARY KEY,email TEXT NOT NULL,name TEXT,score INTEGER NOT NULL CHECK(score BETWEEN 0 AND 100),consent INTEGER NOT NULL DEFAULT 0 CHECK(consent IN (0,1)),consented_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_prospects_eligible ON prospects(consent,score,consented_at);
+CREATE TABLE IF NOT EXISTS agent_events (id INTEGER PRIMARY KEY AUTOINCREMENT,agent TEXT,event TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_agent_events_created_at ON agent_events(created_at);
+CREATE TABLE IF NOT EXISTS unsubscribes (email TEXT PRIMARY KEY,created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS inbound_messages (message_id TEXT PRIMARY KEY,email TEXT NOT NULL,domain TEXT,received_at TEXT DEFAULT (datetime('now')));
+`;
+async function ensureD1Schema(env){if(!env.DB)throw Error("D1 binding env.DB is not configured");await env.DB.exec(D1_SCHEMA);}
 async function gemini(env,prompt){const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed "+r.status);return (await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||""}
 async function outreach(env){
  const c={env,leads:[]};for(const fn of [Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent14BatchSizer])await fn(c);
@@ -47,28 +60,15 @@ async function verifyPayment(req,env){
 export default {async fetch(req,env){
  const u=new URL(req.url);
  try{
+  await ensureD1Schema(env);
   if(u.pathname==="/api/health"&&req.method==="GET"){
-   let d1Status=false,d1Details={},bsc_rpc=false;
-   try{
-    if(!env.DB){
-     d1Details.error="env.DB is undefined (check Cloudflare bindings)";
-    }else{
-     // Use the application's full schemas so auto-created tables remain compatible with payment and outreach queries.
-     await env.DB.exec(`
-      CREATE TABLE IF NOT EXISTS contacted_leads (domain TEXT PRIMARY KEY,email TEXT NOT NULL,score INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'sent',sent_at TEXT NOT NULL DEFAULT (datetime('now')));
-      CREATE TABLE IF NOT EXISTS deals (id TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,currency TEXT NOT NULL DEFAULT 'USDT',network TEXT NOT NULL,tx_hash TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')));
-      CREATE TABLE IF NOT EXISTS payments (tx_hash TEXT PRIMARY KEY,audit_id TEXT NOT NULL,domain TEXT,email TEXT,amount TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT DEFAULT (datetime('now')));
-      CREATE TABLE IF NOT EXISTS outreach_claims (domain TEXT PRIMARY KEY,claimed_at TEXT NOT NULL DEFAULT (datetime('now')));
-     `);
-     const tablesQuery=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-     const tableNames=(tablesQuery.results||[]).map(r=>r.name);
-     d1Details.tables=tableNames;
-     d1Status=tableNames.includes('contacted_leads')&&tableNames.includes('deals');
-     if(!d1Status)d1Details.error="Required D1 tables are still missing after initialization";
-    }
-   }catch(err){
-    d1Details.error=err.message||String(err);
-   }
+   let bsc_rpc=false;
+   const tablesQuery=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
+   const tableNames=(tablesQuery.results||[]).map(r=>r.name);
+   const required=["contacted_leads","deals","payments","outreach_claims","prospects","agent_events","unsubscribes","inbound_messages"];
+   const missing=required.filter(name=>!tableNames.includes(name));
+   const d1Status=missing.length===0;
+   const d1Details={tables:tableNames,missing};
    try{bsc_rpc=(await rpc("eth_chainId",[]))==="0x38"}catch{}
    const healthy=d1Status&&bsc_rpc;
    return json({status:healthy?"HEALTHY":"UNHEALTHY",d1:d1Status,d1Details,bsc_rpc},healthy?200:503)
@@ -85,4 +85,4 @@ export default {async fetch(req,env){
   if(u.pathname==="/api/payment/verify"&&req.method==="POST")return await verifyPayment(req,env);
   return json({error:"Not found"},404)
  }catch(e){await Agent18Discord({env},"Umme Hiba auto-healer: "+String(e.message||e).slice(0,1200),"DISCORD_ERROR_URL").catch(()=>{});return json({error:e.message||"Internal error"},500)}
-},async scheduled(event,env,ctx){ctx.waitUntil(outreach(env))}};
+},async scheduled(event,env,ctx){ctx.waitUntil((async()=>{await ensureD1Schema(env);return outreach(env)})())}};
