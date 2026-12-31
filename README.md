@@ -16,7 +16,7 @@ Cloudflare Pages + Pages Functions starter for PageSpeed audits, Gemini explanat
 - `GET /api/result?id=...` — retrieves generated review package.
 
 ## Outreach
-The GitHub Actions workflow sends invitations only to contacts explicitly listed in `leads/opted-in.csv` with consent=true and a consent timestamp. It intentionally does not scrape websites or harvest emails. Add GitHub secrets `RESEND_API_KEY`, `OUTREACH_FROM`; variables `SITE_URL`, optional `OUTREACH_REPLY_TO`.
+The GitHub Actions workflow sends invitations only to contacts explicitly listed in `leads/opted-in.csv` with consent=true and a consent timestamp. It intentionally does not scrape websites or harvest emails. Add GitHub secrets `RESEND_API_KEY`, `OUTREACH_FROM`; variables `SITE_URL=https://ummehibatech.pages.dev`, optional `OUTREACH_REPLY_TO`.
 
 ## Important production notes
 This is an initial MVP scaffold, not a fully autonomous production service. Validate the official token contract/mint and wallet addresses, add rate limits/Turnstile, authenticated order ownership, abuse protection, privacy/retention controls, and professional security review. Transaction RPC providers and token decimal/transfer edge cases need monitoring. Generated files are delivered for human review and staging; this starter does not deploy arbitrary AI-generated code to client production. Never put private keys or API secrets in Git.
@@ -35,7 +35,7 @@ npx wrangler d1 execute velocity-audit --remote --file= schema.sql
 ```
 Correct the final command to `--file=schema.sql` (no space) when running it.
 
-Add worker secrets: `CRON_SECRET`, `RESEND_API_KEY`, `OUTREACH_FROM`, `SITE_URL`, `GEMINI_API_KEY`, `POLYGON_RPC_URL`, `POLYGON_RECEIVER`, `USDT_POLYGON_CONTRACT`. Set the matching environment values in Cloudflare. Add GitHub Actions secrets `ORCHESTRATOR_URL` (Worker base URL) and `CRON_SECRET`.
+Add Worker secrets in Cloudflare. Add GitHub Actions secrets `ORCHESTRATOR_URL` (private Worker base URL, used only by the CRON workflow) and `CRON_SECRET`. Set the GitHub Actions variable `SITE_URL` to `https://ummehibatech.pages.dev`.
 
 ### Consent and exact batch size
 Add only contacts with documented permission to `prospects`; score must be below 50. The workflow runs at `0 */2 * * *`. Each invocation sends three only when three eligible, never-before-contacted domains are available. If fewer than three qualify, it sends zero and returns HTTP 409 rather than harvesting contacts or sending to unconsented recipients. A unique domain claim prevents duplicate sends, including after a provider error (at-most-once safety).
@@ -61,7 +61,7 @@ Brand: Umme Hiba Tech / Umme Hiba Solutions. The 20-agent pipeline is implemente
 2. For a fresh database, run: npx wrangler d1 execute umme-hiba --remote --file=worker/schema.sql
 3. If upgrading a database that already has the original contacted_leads table, apply worker/migrations/0002-contacted-status.sql once. Do not apply it to a fresh database created from the updated schema.
 4. Deploy from worker/ with npx wrangler deploy.
-5. Configure Worker secrets: CRON_SECRET, INBOUND_WEBHOOK_SECRET, GEMINI_API_KEY, RESEND_API_KEY, OUTREACH_FROM, POLYGON_RPC_URL, POLYGON_RECEIVER, USDT_POLYGON_CONTRACT. Configure OUTREACH_REPLY_TO, SITE_URL, PUBLIC_PAYMENT_URL, UNSUBSCRIBE_URL, and the Discord webhook URLs DISCORD_RUN_URL, DISCORD_DEALS_URL, DISCORD_ERROR_URL as appropriate.
+5. Configure Worker secrets: CRON_SECRET, INBOUND_WEBHOOK_SECRET, GEMINI_API_KEY, RESEND_API_KEY, OUTREACH_FROM, POLYGON_RPC_URL, POLYGON_RECEIVER, USDT_POLYGON_CONTRACT. Configure `OUTREACH_REPLY_TO`, `PUBLIC_PAYMENT_URL=https://ummehibatech.pages.dev`, `SITE_URL=https://ummehibatech.pages.dev`, `UNSUBSCRIBE_URL=https://ummehibatech.pages.dev/unsubscribe.html`, and the Discord webhook URLs DISCORD_RUN_URL, DISCORD_DEALS_URL, DISCORD_ERROR_URL as appropriate.
 6. Add GitHub repository secrets ORCHESTRATOR_URL (Worker base URL) and CRON_SECRET.
 
 ### Inbound replies
@@ -84,11 +84,11 @@ Registered UK Office: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, Uni
 
 The public landing page, audit report header, payment confirmation and generated optimization package use this identity. The payment panel displays the UK Registered Tech Agency trust label.
 
-Outbound prospect emails append a fixed sender signature and physical postal address after Gemini generation. Set `UNSUBSCRIBE_URL` to the public unsubscribe page (`https://audit.ummehibatech.com/unsubscribe.html`) and configure Resend's verified sending domain. The page submits an opt-out to `/api/unsubscribe`, which records the address in the D1 `unsubscribes` table; Agent 08 checks that table before dispatch. The sending Worker adds List-Unsubscribe headers when `UNSUBSCRIBE_URL` is configured.
+Outbound prospect emails append a fixed sender signature and physical postal address after Gemini generation. Set `UNSUBSCRIBE_URL` to the public Pages unsubscribe page (`https://ummehibatech.pages.dev/unsubscribe.html`) and configure Resend's verified sending domain. The page submits an opt-out to `/api/unsubscribe`, which records the address in the D1 `unsubscribes` table; Agent 08 checks that table before dispatch. The sending Worker adds List-Unsubscribe headers when `UNSUBSCRIBE_URL` is configured.
 
 Inbound replies append the company signature and London office address. Payment fulfillment email and generated deliverables include the company header and signature.
 
-Compliance note: this provides several CAN-SPAM-style elements (accurate identity, postal address, and opt-out path), but it is not a legal certification. Confirm the opt-out route is reachable through the deployed domain/Worker, process opt-outs promptly, use accurate sender/subject information, and obtain legal review for the jurisdictions and recipient types you contact. SPF, DKIM and DMARC must be published in DNS using the records supplied by Resend; do not add forged authentication headers.
+Compliance note: this provides several CAN-SPAM-style elements (accurate identity, postal address, and opt-out path), but it is not a legal certification. Confirm the opt-out route is reachable through the public Pages domain and its server-side Worker proxy, process opt-outs promptly, use accurate sender/subject information, and obtain legal review for the jurisdictions and recipient types you contact. SPF, DKIM and DMARC must be published in DNS using the records supplied by Resend; do not add forged authentication headers.
 
 
 ### Runtime diagnostics and cron route
