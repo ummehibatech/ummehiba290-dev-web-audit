@@ -77,7 +77,7 @@ async function notifyCEO(env,runNo,status,targets,sent){
  const revenue=await env.DB.prepare("SELECT COALESCE(SUM(CAST(amount AS REAL)),0) AS total FROM payments WHERE date(created_at)=date('now') AND status='confirmed'").first();
  const targetLines=(targets||[]).slice(0,8).map(x=>String(x.domain||"unknown")+" — "+(x.score??"N/A")+"/100").join("\\n")||"No eligible targets this run";
  const embed={title:"Umme Hiba & Partners · CEO Run Report",description:"🚀 Run #"+runNo+" / 12 · "+status,color:status==="complete"?5763719:status==="idle"?9807270:15548997,fields:[
-  {name:"🌐 Discovered targets & audit scores",value:targetLines.slice(0,1024),inline:false},
+  {name:"🌐 Discovered targets & prospect scores",value:targetLines.slice(0,1024),inline:false},
   {name:"✉️ Emails dispatched",value:String((sent||[]).length)+" · simulated human jitter 180–420s",inline:true},
   {name:"💰 Revenue generated today",value:"$"+Number(revenue?.total||0).toFixed(2),inline:true}
  ],timestamp:new Date().toISOString(),footer:{text:"Autonomous operations · UTC daily run cap 12"}};
@@ -141,13 +141,17 @@ async function verifyPayment(req,env){
  await env.DB.prepare("INSERT INTO delivery_tokens(token_hash,audit_id,package_text,expires_at) VALUES(?,?,?,datetime('now','+7 days'))").bind(tokenHash,auditId,packageText).run();
  const siteBase=String(env.SITE_URL||"https://ummehibatech.pages.dev");const downloadUrl=(siteBase.endsWith("/")?siteBase.slice(0,-1):siteBase)+"/api/delivery/download?token="+rawToken;
  const receiptText="PAYMENT RECEIPT — NOT A VAT INVOICE\\nSupplier trading name: Umme Hiba & Partners\\nCorrespondence address: 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\\nReference: "+auditId+"\\nDate: "+new Date().toISOString().slice(0,10)+"\\nService: Executive Engineering Package\\nAmount received: 199 USDT (BSC BEP-20), agreed USD price $199\\nTransaction: "+txHash+"\\nVAT: This receipt does not state a VAT registration number or VAT amount and is not a statutory VAT invoice.";
- if(email){
-  if(!env.RESEND_API_KEY)throw Error("Payment confirmed but RESEND_API_KEY is not configured for delivery");
-  const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.OUTREACH_FROM,to:[email],subject:"Your Umme Hiba Executive Engineering Package",text:"Your $199 USDT payment has been confirmed on BSC BEP-20.\\n\\nOne-time download link (expires in 7 days): "+downloadUrl+"\\n\\n"+packageText+"\\n\\n"+receiptText})});
-  if(!r.ok)throw Error("Fulfillment email failed "+r.status);await Agent20DeliveryCheck(await r.json());
- }
+ let emailDelivered=false;
+ if(email&&env.RESEND_API_KEY){
+  try{
+   const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.OUTREACH_FROM,to:[email],subject:"Your Umme Hiba Executive Engineering Package",text:"Your $199 USDT payment has been confirmed on BSC BEP-20.\\n\\nOne-time download link (expires in 7 days): "+downloadUrl+"\\n\\n"+packageText+"\\n\\n"+receiptText})});
+   if(!r.ok)throw Error("Fulfillment email failed "+r.status);
+   await Agent20DeliveryCheck(await r.json());emailDelivered=true;
+  }catch(error){await Agent18Discord({env},"Payment confirmed; delivery email needs retry for "+(domain||auditId)+": "+String(error.message||error).slice(0,500),"DISCORD_ERROR_URL").catch(()=>{});}
+ }else if(email){await Agent18Discord({env},"Payment confirmed; RESEND_API_KEY unavailable for "+(domain||auditId)+". Client download link is available in the response.","DISCORD_ERROR_URL").catch(()=>{});}
+
  await Agent18Discord({env},"💰 DEAL LOCKED! $199 BSC BEP-20 USDT received from "+(domain||auditId)+" | one-time package link issued","DISCORD_DEALS_URL");
- return json({status:"confirmed",network:"BSC BEP-20",token:BSC_USDT,delivery:email?"emailed":"generated",downloadUrl,package:email?undefined:packageText});
+ return json({status:"confirmed",network:"BSC BEP-20",token:BSC_USDT,delivery:emailDelivered?"emailed":email?"email_failed":"generated",downloadUrl,package:emailDelivered?undefined:packageText});
 }
 export default {async fetch(req,env){
  const u=new URL(req.url);
