@@ -1,6 +1,7 @@
 import {ALL_AGENTS,Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent06Copywriter,Agent07Sender,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent13Jitter,Agent14BatchSizer,Agent15PaymentWatcher,Agent16FixEngine,Agent17Delivery,Agent18Discord,Agent19Retry,Agent20DeliveryCheck} from "../../agents/index.js";
 import {handleInbound} from "./reply.js";
 const json=(x,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{"content-type":"application/json","cache-control":"no-store"}});
+const base64Utf8=value=>{const bytes=new TextEncoder().encode(String(value));let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const D1_SCHEMA=`
 CREATE TABLE IF NOT EXISTS contacted_leads (domain TEXT PRIMARY KEY,email TEXT NOT NULL,score INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'sent',sent_at TEXT NOT NULL DEFAULT (datetime('now')));
@@ -145,7 +146,8 @@ async function verifyPayment(req,env){
  let emailDelivered=false;
  if(email&&env.RESEND_API_KEY){
   try{
-   const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.OUTREACH_FROM,to:[email],subject:"Your Umme Hiba Executive Engineering Package",text:"Your $199 USDT payment has been confirmed on BSC BEP-20.\n\nOne-time download link (expires in 7 days): "+downloadUrl+"\n\n"+packageText+"\n\n"+receiptText})});
+   const attachments=[{filename:"executive-engineering-package.txt",content:base64Utf8(packageText)},{filename:"payment-receipt-not-vat-invoice.txt",content:base64Utf8(receiptText)}];
+   const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.OUTREACH_FROM,to:[email],subject:"Your Umme Hiba Executive Engineering Package",text:"Your $199 USDT payment has been confirmed on BSC BEP-20.\n\nOne-time download link (expires in 7 days): "+downloadUrl+"\n\nThe optimization package and payment receipt are attached.",attachments})});
    if(!r.ok)throw Error("Fulfillment email failed "+r.status);
    await Agent20DeliveryCheck(await r.json());emailDelivered=true;
   }catch(error){await Agent18Discord({env},"Payment confirmed; delivery email needs retry for "+(domain||auditId)+": "+String(error.message||error).slice(0,500),"DISCORD_ERROR_URL").catch(()=>{});}
