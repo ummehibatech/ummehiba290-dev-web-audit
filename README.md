@@ -1,19 +1,20 @@
 # Velocity Audit — AI Website Speed Audit SaaS
 
-Cloudflare Pages + Pages Functions starter for PageSpeed audits, Gemini explanations, USDT payment verification, and reviewable optimization packages.
+Public client domain: **https://ummehibatech.pages.dev**. The Pages site is the only browser-facing API and link origin. Cloudflare Worker handles the backend privately.
 
 ## Setup
-1. Create a Cloudflare KV namespace and replace `REPLACE_WITH_KV_ID` in `wrangler.toml`.
-2. In Cloudflare Pages > Settings > Functions, bind KV as `AUDIT_KV`.
-3. Add Worker secrets: `GEMINI_API_KEY`, `POLYGON_RPC_URL`, `SOLANA_RPC_URL`, `POLYGON_RECEIVER`, `SOLANA_RECEIVER`.
-4. Add variables: `PAGESPEED_API_KEY` (optional), `GEMINI_MODEL=gemini-2.5-flash`, `USDT_POLYGON_CONTRACT` (verify official Polygon USDT contract before production), `USDT_SOLANA_MINT` (official mint for chosen cluster), `PRICE_USD=199`.
-5. Connect Pages to this repo; build command empty, output directory `public`. Functions in `functions/api/` deploy with Pages.
+1. Connect Cloudflare Pages to this repository with build command empty and output directory `public`.
+2. In Pages → Settings → Functions → Variables and Secrets, add the secret `WORKER_API_URL` containing the private Worker origin (the workers.dev URL). Never put this URL in `public/` or browser code.
+3. Deploy the Worker from `worker/` with its D1 binding and Worker secrets configured.
+4. Set GitHub Actions secret `ORCHESTRATOR_URL` to the Worker origin for CRON only, plus `CRON_SECRET`. Set the GitHub Actions variable `SITE_URL` to `https://ummehibatech.pages.dev`.
+5. Keep Worker variables `SITE_URL` and `PUBLIC_PAYMENT_URL` set to `https://ummehibatech.pages.dev`, and `UNSUBSCRIBE_URL` set to `https://ummehibatech.pages.dev/unsubscribe.html`.
 
-## API
-- `POST /api/audit` — Google PageSpeed Insights + Gemini-generated factual summary.
-- `POST /api/payment-details` — returns receiving address and QR payload.
-- `POST /api/verify-payment` — checks exact token, recipient, amount and finality on Polygon/Solana.
-- `GET /api/result?id=...` — retrieves generated review package.
+## Public API
+The browser calls same-origin `/api/*` routes on Pages. `functions/api/[[path]].js` proxies requests server-to-server to the Worker using the Pages secret `WORKER_API_URL`; the Worker origin is not exposed to the browser.
+- `POST /api/audit` — PageSpeed audit and AI explanation.
+- `POST /api/payment/details` — returns receiving address and QR payload.
+- `POST /api/payment/verify` — verifies the BSC USDT payment.
+- `GET /api/result?id=...` — retrieves the generated review package.
 
 ## Outreach
 The GitHub Actions workflow sends invitations only to contacts explicitly listed in `leads/opted-in.csv` with consent=true and a consent timestamp. It intentionally does not scrape websites or harvest emails. Add GitHub secrets `RESEND_API_KEY`, `OUTREACH_FROM`; variables `SITE_URL=https://ummehibatech.pages.dev`, optional `OUTREACH_REPLY_TO`.
@@ -95,12 +96,12 @@ Compliance note: this provides several CAN-SPAM-style elements (accurate identit
 - `GET /api/health` reports only configuration-presence booleans and whether the D1 `contacted_leads` and `deals` tables can be queried. It never returns secret values.
 - `POST /api/cron` is an authenticated alias for `POST /api/outreach/run`; both require `Authorization: Bearer <CRON_SECRET>`.
 - For an existing D1 database, apply `npx wrangler d1 execute umme-hiba --remote --file=migrations/0003-deals.sql` from the `worker/` directory. For a fresh database, the current `schema.sql` includes `deals`.
-- The customer checkout and verification flow in `functions/api/[[path]].js` remains Polygon/Solana; the BSC USDT chain has not been implemented in this revision. Do not accept BSC payments until the BSC receipt verifier, wallet, token decimals, QR URI and UI are deliberately configured and tested.
+- Public Pages API routes are proxied server-side to the Worker. The Worker currently verifies BSC BEP-20 USDT payments; test the live receiver, token, amount and confirmation flow before accepting funds.
 
 
 ### BSC BEP-20 payment configuration
 - The checkout verifier uses Binance Smart Chain RPC `https://bsc-dataseed.binance.org/` and official USDT contract `0x55d398326f99059fF775485246999027B3197955`.
 - Configure the receiver as the Worker secret `MY_CRYPTO_WALLET` (a 20-byte EVM address). The verifier checks the USDT Transfer event, exact $199 amount using 18 decimals, receiver address, successful receipt, and at least 12 confirmations.
 - The QR uses an EIP-681 transfer URI for chain ID 56 and amount in 18-decimal base units.
-- `worker/wrangler.toml` declares D1 binding `DB` with database name `ummehiba-web-audit`. Cloudflare still requires the real D1 UUID in `database_id`; replace the placeholder before deployment. The repository integration does not have access to your Cloudflare account to discover the UUID or deploy the Worker.
+- `worker/wrangler.toml` declares D1 binding `DB` with database name `ummehiba-web-audit` and database UUID `72403ca3-3ff7-47b1-805a-a791ab2719eb`. The live binding and deployment still need Cloudflare dashboard/runtime verification.
 - After deployment, `GET /api/health` should return `{ "status": "HEALTHY", "d1": true, "bsc_rpc": true }` only when the DB and BSC RPC checks both pass.
