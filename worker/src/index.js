@@ -87,9 +87,9 @@ async function notifyCEO(env,runNo,status,targets,sent){
  if(env.DISCORD_RUN_URL){const r=await fetch(env.DISCORD_RUN_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({embeds:[embed],allowed_mentions:{parse:[]}})});if(!r.ok)throw Error("Discord CEO summary HTTP "+r.status)}
 }
 async function outreach(env){
- const slot=await env.DB.prepare("INSERT INTO orchestrator_runs(run_date,run_no) SELECT date('now'),COALESCE(MAX(run_no),0)+1 FROM orchestrator_runs WHERE run_date=date('now') HAVING COALESCE(MAX(run_no),0)<12").run();
- if(!Number(slot.meta?.changes||0))return json({status:"daily_limit",limit:12,message:"The 12 scheduled runs for today have already been claimed."},429);
- const runNo=Number((await env.DB.prepare("SELECT MAX(run_no) AS n FROM orchestrator_runs WHERE run_date=date('now')").first())?.n||1);
+ const slot=await env.DB.prepare("INSERT INTO orchestrator_runs(run_date,run_no) SELECT date('now'),COALESCE(MAX(run_no),0)+1 FROM orchestrator_runs WHERE run_date=date('now') HAVING COALESCE(MAX(run_no),0)<12 RETURNING run_no").first();
+ if(!slot?.run_no)return json({status:"daily_limit",limit:12,message:"The 12 scheduled runs for today have already been claimed."},429);
+ const runNo=Number(slot.run_no);
  const c={env,leads:[]};for(const fn of [Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent14BatchSizer])await fn(c);
  if(c.leads.length===0){await Agent18Discord(c,"Umme Hiba run idle: no eligible, opted-in prospects. No emails sent; Scout will retry on the next scheduled run.","DISCORD_ERROR_URL").catch(()=>{});await notifyCEO(env,runNo,"idle",[],[]);return json({status:"idle",runNo,reason:"No eligible, opted-in prospects; no emails sent.",eligible:0,required:3,retry:"next scheduled run"},202)}
  if(c.leads.length<3){await Agent18Discord(c,"Umme Hiba run deferred: "+c.leads.length+" eligible prospects; 3 required. No emails sent.","DISCORD_ERROR_URL").catch(()=>{});await notifyCEO(env,runNo,"deferred",c.leads,[]);return json({status:"deferred",runNo,reason:"Insufficient eligible, opted-in prospects; no emails sent.",eligible:c.leads.length,required:3,retry:"next scheduled run"},202)}
