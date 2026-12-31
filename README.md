@@ -20,3 +20,27 @@ The GitHub Actions workflow sends invitations only to contacts explicitly listed
 
 ## Important production notes
 This is an initial MVP scaffold, not a fully autonomous production service. Validate the official token contract/mint and wallet addresses, add rate limits/Turnstile, authenticated order ownership, abuse protection, privacy/retention controls, and professional security review. Transaction RPC providers and token decimal/transfer edge cases need monitoring. Generated files are delivered for human review and staging; this starter does not deploy arbitrary AI-generated code to client production. Never put private keys or API secrets in Git.
+
+
+## 20-agent D1 orchestration (new)
+The expanded implementation lives in `/frontend`, `/worker`, `/agents`, and `.github/workflows/agent-orchestrator.yml`.
+
+### Provision D1
+From the repository root:
+```sh
+cd worker
+npx wrangler d1 create velocity-audit
+# Put returned database_id in worker/wrangler.toml
+npx wrangler d1 execute velocity-audit --remote --file= schema.sql
+```
+Correct the final command to `--file=schema.sql` (no space) when running it.
+
+Add worker secrets: `CRON_SECRET`, `RESEND_API_KEY`, `OUTREACH_FROM`, `SITE_URL`, `GEMINI_API_KEY`, `POLYGON_RPC_URL`, `POLYGON_RECEIVER`, `USDT_POLYGON_CONTRACT`. Set the matching environment values in Cloudflare. Add GitHub Actions secrets `ORCHESTRATOR_URL` (Worker base URL) and `CRON_SECRET`.
+
+### Consent and exact batch size
+Add only contacts with documented permission to `prospects`; score must be below 50. The workflow runs at `0 */2 * * *`. Each invocation sends three only when three eligible, never-before-contacted domains are available. If fewer than three qualify, it sends zero and returns HTTP 409 rather than harvesting contacts or sending to unconsented recipients. A unique domain claim prevents duplicate sends, including after a provider error (at-most-once safety).
+
+### Payment
+`GET /api/payment/details` returns a Polygon USDT QR/address and `POST /api/payment/verify` checks the receipt, 12 confirmations, token contract, recipient and exact $199 amount. Set and independently verify the official Polygon USDT contract and wallet before accepting funds. The current fulfillment response is an AI-generated proposal payload; add authenticated customer delivery/storage before production use.
+
+This is an engineering scaffold and needs integration tests, abuse controls, D1 provisioning, valid wallet/token configuration and security review before live payments or outreach.
