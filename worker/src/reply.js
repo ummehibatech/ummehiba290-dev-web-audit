@@ -35,14 +35,16 @@ export async function handleInbound(req,env){
   answer+="\n\nIndicative BSC USDT retainer details (starting amount $"+retainer+"; please do not pay until the scope and retainer are confirmed in writing): "+paymentUrl;
   const hook=env.DISCORD_DEALS_URL;
   if(hook){
-   const r=await fetch(hook,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({embeds:[{title:"🔥 HIGH-TICKET ENTERPRISE INQUIRY",description:"🔥 HIGH-TICKET ENTERPRISE INQUIRY from "+domain,color:15158332,fields:[{name:"Sender",value:sender,inline:true},{name:"Indicative scope",value:priority?"Priority sprint · $2,250–$3,750":"Standard delivery · $1,800–$3,000",inline:true},{name:"Message excerpt",value:text.slice(0,900),inline:false}],timestamp:new Date().toISOString()}],allowed_mentions:{parse:[]}})});
-   if(!r.ok)throw Error("Discord deals alert failed: "+r.status);
+   try{
+    const r=await fetch(hook,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({embeds:[{title:"🔥 HIGH-TICKET ENTERPRISE INQUIRY",description:"🔥 HIGH-TICKET ENTERPRISE INQUIRY from "+domain,color:15158332,fields:[{name:"Sender",value:sender,inline:true},{name:"Indicative scope",value:priority?"Priority sprint · $2,250–$3,750":"Standard delivery · $1,800–$3,000",inline:true},{name:"Message excerpt",value:text.slice(0,900),inline:false}],timestamp:new Date().toISOString()}],allowed_mentions:{parse:[]}})});
+    if(!r.ok)throw Error("Discord deals alert failed: "+r.status);
+   }catch(error){if(env.DISCORD_ERROR_URL)await fetch(env.DISCORD_ERROR_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({content:"Enterprise alert delivery failed: "+String(error.message||error).slice(0,500),allowed_mentions:{parse:[]}})}).catch(()=>{});}
   }
  }else{
   subject="Re: your Umme Hiba website audit";
-  answer=await gemini(env,"You are the polite customer support representative for Umme Hiba & Partners, senior systems and web performance engineering in London. Answer honestly and briefly. Explain website speed fixes are scoped after review and never guarantee a score. The standard diagnostic package is $199 USDT on BSC BEP-20. Payment details: "+(env.SITE_URL||"https://ummehibatech.pages.dev")+"/api/payment/details. Do not claim payment received. Do not add a signature. Customer message: "+text);
+  try{answer=await gemini(env,"You are the polite customer support representative for Umme Hiba & Partners, senior systems and web performance engineering in London. Answer honestly and briefly. Explain website speed fixes are scoped after review and never guarantee a score. The standard diagnostic package is $199 USDT on BSC BEP-20. Payment details: "+(env.SITE_URL||"https://ummehibatech.pages.dev")+"/api/payment/details. Do not claim payment received. Do not add a signature. Customer message: "+text)}catch{answer="Thank you for your message. We have received your enquiry and a member of the engineering team will follow up shortly."}
  }
  const signed=answer+"\n\nBest regards,\nTechnical Audit Team | Umme Hiba & Partners\n71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom";
- await send(env,sender,subject,signed);
+ try{await send(env,sender,subject,signed)}catch(error){await env.DB.prepare("DELETE FROM inbound_messages WHERE message_id=?").bind(String(id)).run();throw error}
  return json({status:"replied",type:highTicket?"enterprise_proposal":"support"});
 }
