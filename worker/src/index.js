@@ -152,6 +152,20 @@ async function verifyPayment(req,env){
 export default {async fetch(req,env){
  const u=new URL(req.url);
  // Serve the public landing page and its static assets without API auth.
+ if(req.method==="GET"&&u.pathname==="/sitemap.xml"){
+  const base=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\/$/,"");
+  const paths=["/","/privacy.html","/terms.html","/audit/harley-street-clinics-london","/audit/dubai-luxury-real-estate","/audit/manhattan-dental-practices"];
+  const xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(p=>'<url><loc>'+base+p+'</loc><changefreq>weekly</changefreq><priority>'+(p==="/"?"1.0":"0.7")+'</priority></url>').join("")+'</urlset>';
+  return new Response(xml,{headers:{"content-type":"application/xml; charset=utf-8","cache-control":"public, max-age=3600"}});
+ }
+ if(req.method==="GET"&&u.pathname.startsWith("/audit/")){
+  const pages={
+   "/audit/harley-street-clinics-london":["Website Performance Audits for Harley Street Clinics, London","Core Web Vitals and mobile performance diagnostics for private healthcare websites."],
+   "/audit/dubai-luxury-real-estate":["Dubai Luxury Real Estate Website Performance Engineering","Mobile speed, property media delivery and conversion-path diagnostics for luxury real estate."],
+   "/audit/manhattan-dental-practices":["Manhattan Dental Practice Website Performance Audits","Mobile rendering, Core Web Vitals and appointment journey diagnostics for dental practices."]
+  };
+  const page=pages[u.pathname];if(page)return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+page[0]+' | Umme Hiba &amp; Partners</title><meta name="description" content="'+page[1]+'"><link rel="canonical" href="'+String(env.SITE_URL||"https://ummehibatech.pages.dev")+u.pathname+'"></head><body style="background:#09090b;color:#f4f4f5;font:16px system-ui;max-width:850px;margin:12vh auto;padding:24px"><p style="color:#a7f3d0">UMME HIBA &amp; PARTNERS · LONDON</p><h1>'+page[0]+'</h1><p style="color:#a1a1aa">'+page[1]+'</p><p>Request a measured website audit and receive a diagnostic based on available PageSpeed Insights data.</p><a style="color:#a7f3d0" href="/#audit-form">Run an executive performance audit →</a></body></html>',{headers:{"content-type":"text/html; charset=utf-8","cache-control":"public, max-age=1800"}});
+ }
  if(req.method==="GET"&&(u.pathname==="/"||!u.pathname.startsWith("/api/"))&&env.ASSETS){
   return env.ASSETS.fetch(req);
  }
@@ -205,9 +219,9 @@ export default {async fetch(req,env){
   if(u.pathname==="/api/inbound/reply"&&req.method==="POST"){if(req.headers.get("authorization")!=="Bearer "+env.INBOUND_WEBHOOK_SECRET)return json({error:"Unauthorized"},401);return await handleInbound(req,env)}
   if(u.pathname==="/api/payment/details"&&req.method==="GET"){
    const wallet=String(env.MY_CRYPTO_WALLET||"");if(!/^0x[0-9a-fA-F]{40}$/.test(wallet))return json({error:"MY_CRYPTO_WALLET not configured"},503);
-   const amount=BigInt(env.PRICE_USD||"199")*10n**18n;
+   const requested=Number(u.searchParams.get("amount")||env.PRICE_USD||"199");const allowed=[199,1800,2250,3000,3750];if(!allowed.includes(requested))return json({error:"Unsupported quote amount"},400);const amount=BigInt(requested)*10n**18n;
    const uri="ethereum:"+BSC_USDT+"@56/transfer?address="+wallet+"&uint256="+amount.toString();
-   return json({network:"BSC BEP-20",token:"USDT",amount:env.PRICE_USD||"199",address:wallet,paymentLabel:"Pay $199 USDT (BEP-20 BSC Network)",qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=260x260&data="+encodeURIComponent(uri)})
+   return json({network:"BSC BEP-20",token:"USDT",amount:String(requested),address:wallet,paymentLabel:"Pay "+requested+" USDT (BEP-20 BSC Network)",qrUrl:"https://api.qrserver.com/v1/create-qr-code/?size=260x260&data="+encodeURIComponent(uri)})
   }
   if((u.pathname==="/api/verify-payment"||u.pathname==="/api/payment/verify")&&req.method==="POST")return await verifyPayment(req,env);
   return json({error:"Not found"},404)
