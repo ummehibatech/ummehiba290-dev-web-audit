@@ -1,11 +1,15 @@
 name = "umme-hiba-autonomous"
 main = "src/index.js"
 compatibility_date = "2026-12-31"
+
 [[d1_databases]]
 binding = "DB"
-database_name = "umme-hiba"
+database_name = "ummehiba-web-audit"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
 [vars]
 PRICE_USD = "199"
 GEMINI_MODEL = "gemini-1.5-flash"
 OUTREACH_BRAND = "Umme Hiba Tech"
+BSC_RPC_URL = "https://bsc-dataseed.binance.org/"
+BSC_USDT_CONTRACT = "0x55d398326f99059fF775485246999027B3197955"
