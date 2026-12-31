@@ -5,7 +5,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function gemini(env,prompt){const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+(env.GEMINI_MODEL||"gemini-1.5-flash")+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});if(!r.ok)throw Error("Gemini fulfillment failed "+r.status);return (await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("")||""}
 async function outreach(env){
  const c={env,leads:[]};for(const fn of [Agent01Scout,Agent02Validator,Agent03Auditor,Agent04Filter,Agent05ZeroDup,Agent08Suppression,Agent09RateGuard,Agent10Priority,Agent11ReplyRouter,Agent12ObjectionHandler,Agent14BatchSizer])await fn(c);
- if(c.leads.length!==3){await Agent18Discord(c,"Umme Hiba run skipped: "+c.leads.length+" eligible, opted-in, never-contacted prospects; exactly 3 required.","DISCORD_ERROR_URL");return json({error:"Exactly 3 eligible prospects are not available; no emails sent.",eligible:c.leads.length,required:3},409)}
+ if(c.leads.length!==3){await Agent18Discord(c,"Umme Hiba run skipped: "+c.leads.length+" eligible, opted-in, never-contacted prospects; exactly 3 required.","DISCORD_ERROR_URL");await Agent18Discord(c,"Umme Hiba run summary: 0 emails sent; "+c.leads.length+" eligible prospects available, 3 required.");return json({error:"Exactly 3 eligible prospects are not available; no emails sent.",eligible:c.leads.length,required:3},409)}
  const sent=[];
  for(let i=0;i<3;i++){
   const lead=c.leads[i];
