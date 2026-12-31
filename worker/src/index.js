@@ -151,7 +151,9 @@ async function verifyPayment(req,env){
   }catch(error){await Agent18Discord({env},"Payment confirmed; delivery email needs retry for "+(domain||auditId)+": "+String(error.message||error).slice(0,500),"DISCORD_ERROR_URL").catch(()=>{});}
  }else if(email){await Agent18Discord({env},"Payment confirmed; RESEND_API_KEY unavailable for "+(domain||auditId)+". Client download link is available in the response.","DISCORD_ERROR_URL").catch(()=>{});}
 
- await Agent18Discord({env},"💰 DEAL LOCKED! $199 BSC BEP-20 USDT received from "+(domain||auditId)+" | one-time package link issued","DISCORD_DEALS_URL");
+ if(env.DISCORD_DEALS_URL){
+  try{const alert=await fetch(env.DISCORD_DEALS_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({embeds:[{title:"💰 Payment confirmed · package unlocked",description:"$199 USDT received on BSC BEP-20 from "+(domain||auditId),color:5763719,fields:[{name:"Audit reference",value:auditId,inline:true},{name:"Delivery",value:emailDelivered?"Email sent":"Secure one-time link issued",inline:true}],timestamp:new Date().toISOString()}],allowed_mentions:{parse:[]}})});if(!alert.ok)throw Error("Discord payment embed HTTP "+alert.status)}catch(error){await Agent18Discord({env},"Payment confirmed; Discord celebration alert failed: "+String(error.message||error).slice(0,400),"DISCORD_ERROR_URL").catch(()=>{});}
+ }
  return json({status:"confirmed",network:"BSC BEP-20",token:BSC_USDT,delivery:emailDelivered?"emailed":email?"email_failed":"generated",downloadUrl,package:emailDelivered?undefined:packageText});
 }
 export default {async fetch(req,env){
