@@ -1,5 +1,6 @@
 name = "ummehiba290web-audit"
 main = "src/index.js"
+assets = { directory = "../public", binding = "ASSETS" }
 compatibility_date = "2026-12-31"
 
 [[d1_databases]]
