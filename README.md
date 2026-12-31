@@ -7,7 +7,7 @@ This repository contains the Pages frontend, Cloudflare Worker API, D1-backed op
 
 ## Repository layout
 
-- `public/` — static luxury landing page, browser application, legal drafts, unsubscribe page and robots.txt.
+- `public/` — static luxury landing page, browser application, legal drafts, unsubscribe page, robots.txt, sitemap, social preview image and SEO journal.
 - `functions/` — Cloudflare Pages Functions for the API proxy, dynamic sitemap and SEO landing routes.
 - `worker/src/index.js` — Worker API, D1 schema bootstrap, audit, payment, delivery and scheduler.
 - `worker/src/reply.js` — authenticated inbound email reply and enterprise proposal routing.
@@ -73,7 +73,7 @@ The active workflow schedule is `0 */2 * * *` (12 scheduled invocations per UTC 
 | `POST /api/verify-payment` | Verify the exact $199 BSC USDT audit-package payment |
 | `GET /api/delivery/download?token=...` | Redeem a one-time paid package token |
 | `GET /api/health` | D1 and BSC RPC health |
-| `GET /sitemap.xml` | Dynamic sitemap |
+| `GET /sitemap.xml` | Sitemap (static public sitemap plus dynamic Pages Function route) |
 | `POST /api/inbound/reply` | Authenticated inbound reply webhook |
 | `POST /api/unsubscribe` | Store an email suppression request |
 
@@ -138,3 +138,19 @@ Before accepting live customers or relying on the autonomous pipeline:
 10. Run a full end-to-end browser and production smoke test.
 
 Source commits alone do not prove deployment, D1 provisioning, webhook delivery or live payment correctness. Never place API keys, wallet private keys or other secrets in this repository.
+
+
+### Search indexing, journal and inbound email DNS
+
+- Static sitemap: `public/sitemap.xml` (published at `https://ummehibatech.pages.dev/sitemap.xml`). It lists the homepage, legal pages, unsubscribe page, journal and three existing SEO audit routes.
+- Crawler policy: `public/robots.txt` allows all crawlers and references the sitemap.
+- Search Console: replace `YOUR_VERIFICATION_CODE` in `public/index.html` with the exact token supplied by Google Search Console. The HTML verification file `public/google-verification.html` is a placeholder; for HTML-file verification, replace it with the exact downloaded Google file name and contents. Do not submit the placeholder as proof of ownership.
+- Journal: `public/blog.html` lists three articles under `public/blog/`; each article includes Article JSON-LD, canonical/social metadata and an internal link to the audit form.
+- Social sharing: the homepage and journal pages reference `public/og-image.svg` as the Open Graph/Twitter preview image.
+- MX for inbound replies: add this record in the Cloudflare DNS zone for `ummehibatech.com`:
+
+  | Type | Name | Target | Priority |
+  |---|---|---|---:|
+  | MX | `hello` | `inbound-smtp.resend.com` | 10 |
+
+  This record is intended to enable inbound mail for `hello@hello.ummehibatech.com`. Confirm the exact receiving domain and setup in Resend before relying on replies; an MX record alone does not configure the Resend receiving webhook or mail routing. Preserve any existing MX records required by other mail services.
