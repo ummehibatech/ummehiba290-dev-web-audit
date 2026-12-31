@@ -1,4 +1,4 @@
-name = "ummehiba290web-audit"
+name = "audit"
 main = "src/index.js"
 assets = { directory = "../public", binding = "ASSETS" }
 compatibility_date = "2026-12-31"
