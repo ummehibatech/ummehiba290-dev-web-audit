@@ -1,0 +1,21 @@
+name: Opt-in lead outreach
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 8 * * 1-5"
+permissions:
+  contents: read
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node scripts/send-opt-in-outreach.mjs
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          OUTREACH_FROM: ${{ secrets.OUTREACH_FROM }}
+          OUTREACH_REPLY_TO: ${{ vars.OUTREACH_REPLY_TO }}
+          SITE_URL: ${{ vars.SITE_URL }}
