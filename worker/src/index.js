@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS agent_events (id INTEGER PRIMARY KEY AUTOINCREMENT,ag
 CREATE TABLE IF NOT EXISTS unsubscribes (email TEXT PRIMARY KEY,created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS inbound_messages (message_id TEXT PRIMARY KEY,email TEXT NOT NULL,domain TEXT,received_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS audit_requests (audit_id TEXT PRIMARY KEY,domain TEXT NOT NULL,name TEXT,email TEXT,performance_score INTEGER,metrics_json TEXT NOT NULL,marketing_consent INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS delivery_tokens (token_hash TEXT PRIMARY KEY,audit_id TEXT NOT NULL,package_text TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS orchestrator_runs (run_date TEXT NOT NULL,run_no INTEGER NOT NULL,started_at TEXT NOT NULL DEFAULT (datetime('now')),status TEXT NOT NULL DEFAULT 'running',PRIMARY KEY(run_date,run_no));
 `;
 async function ensureD1Schema(env){
  if(!env.DB)throw Error("D1 binding env.DB is not configured");
@@ -137,6 +139,12 @@ export default {async fetch(req,env){
   return json({error:"Unauthorized"},401);
  }
  try{
+  if(u.pathname==="/sitemap.xml"&&req.method==="GET"){
+   const base=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\/$/,"");
+   const paths=["/","/privacy.html","/terms.html","/audit/harley-street-clinics-london","/audit/dubai-luxury-real-estate","/audit/manhattan-dental-practices"];
+   const xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(p=>'<url><loc>'+base+p+'</loc><changefreq>weekly</changefreq><priority>'+(p==="/"?"1.0":"0.7")+'</priority></url>').join("")+'</urlset>';
+   return new Response(xml,{headers:{"content-type":"application/xml; charset=utf-8","cache-control":"public, max-age=3600"}});
+  }
   if(u.pathname==="/"&&req.method==="GET"){
    const site=String(env.SITE_URL||"https://ummehibatech.pages.dev").replace(/\/$/,"");
    return Response.redirect(site+"/",302);
@@ -153,6 +161,16 @@ export default {async fetch(req,env){
    try{bsc_rpc=(await rpc("eth_chainId",[]))==="0x38"}catch{}
    const healthy=d1Status&&bsc_rpc;
    return json({status:healthy?"HEALTHY":"UNHEALTHY",d1:d1Status,d1Details,bsc_rpc},healthy?200:503)
+  }
+  if(u.pathname==="/api/delivery/download"&&req.method==="GET"){
+   const token=u.searchParams.get("token")||"";
+   if(!/^[a-f0-9]{64}$/.test(token))return json({error:"Invalid or expired access token"},404);
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,"0")).join("");
+   const item=await env.DB.prepare("SELECT package_text FROM delivery_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>datetime('now')").bind(hash).first();
+   if(!item)return json({error:"This one-time download link has expired or already been used."},410);
+   const claimed=await env.DB.prepare("UPDATE delivery_tokens SET used_at=datetime('now') WHERE token_hash=? AND used_at IS NULL AND expires_at>datetime('now')").bind(hash).run();
+   if(!claimed.meta?.changes)return json({error:"This one-time download link has already been used."},410);
+   return new Response(item.package_text,{headers:{"content-type":"text/plain; charset=utf-8","content-disposition":"attachment; filename=executive-engineering-package.txt","cache-control":"no-store"}});
   }
   if(u.pathname==="/api/audit"&&req.method==="POST")return await runAudit(req,env);
   if(u.pathname==="/api/prospects/import"&&req.method==="POST")return await importProspects(req,env);
