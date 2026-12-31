@@ -5,7 +5,7 @@ compatibility_date = "2026-12-31"
 [[d1_databases]]
 binding = "DB"
 database_name = "ummehiba-web-audit"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "72403ca3-3ff7-47b1-805a-a791ab2719eb"
 
 [vars]
 PRICE_USD = "199"
