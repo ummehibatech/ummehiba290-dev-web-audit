@@ -199,7 +199,8 @@ async function verifyPayment(req,env){
 }
 export default {async fetch(req,env){
  const u=new URL(req.url);
- // Serve the public landing page and its static assets without API auth.
+ // Keep Worker-bundled public assets aligned with the latest main-branch landing page.
+// Serve the public landing page and its static assets without API auth.
  if(req.method==="GET"&&u.pathname==="/sitemap.xml"){
   const base=String(env.SITE_URL||"https://audit.ummehibatech.workers.dev").replace(/\/$/,"");
   const paths=["/","/privacy.html","/terms.html","/audit/harley-street-clinics-london","/audit/dubai-luxury-real-estate","/audit/manhattan-dental-practices"];
