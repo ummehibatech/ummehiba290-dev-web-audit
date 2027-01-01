@@ -1,8 +1,6 @@
 name: Umme Hiba 20-agent orchestrator
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 */2 * * *"
 permissions:
   contents: read
 concurrency:
