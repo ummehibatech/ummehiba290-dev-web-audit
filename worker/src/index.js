@@ -125,6 +125,7 @@ async function notifyCEO(env,runNo,status,targets,sent){
  if(env.DISCORD_RUN_URL){const r=await fetch(env.DISCORD_RUN_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({embeds:[embed],allowed_mentions:{parse:[]}})});if(!r.ok)throw Error("Discord CEO summary HTTP "+r.status)}
 }
 async function outreach(env){
+ if(String(env.OUTREACH_ENABLED||"false").toLowerCase()!=="true")return json({status:"disabled",message:"Live outreach dispatch is disabled. Set OUTREACH_ENABLED=true only after owner approval and controlled validation."},503);
  const slot=await env.DB.prepare("INSERT INTO orchestrator_runs(run_date,run_no) SELECT date('now'),COALESCE(MAX(run_no),0)+1 FROM orchestrator_runs WHERE run_date=date('now') HAVING COALESCE(MAX(run_no),0)<12 RETURNING run_no").first();
  if(!slot?.run_no)return json({status:"daily_limit",limit:12,message:"The 12 scheduled runs for today have already been claimed."},429);
  const runNo=Number(slot.run_no);
@@ -161,6 +162,7 @@ const BSC_RPC="https://bsc-dataseed.binance.org/";
 const BSC_USDT="0x55d398326f99059fF775485246999027B3197955";
 async function rpc(method,params){const r=await fetch(BSC_RPC,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});if(!r.ok)throw Error("BSC RPC unavailable");const j=await r.json();if(j.error)throw Error("BSC RPC error");return j.result}
 async function verifyPayment(req,env){
+ if(String(env.LIVE_FULFILLMENT_ENABLED||"false").toLowerCase()!=="true")return json({error:"Live payment verification and fulfilment are disabled pending owner approval and controlled validation."},503);
  const {auditId,txHash}=await req.json();const audit=await env.DB.prepare("SELECT domain,email FROM audit_requests WHERE audit_id=?").bind(auditId||"").first();const domain=audit?.domain||"",email=audit?.email||"";if(!auditId||!/^0x[0-9a-fA-F]{64}$/.test(txHash||""))return json({error:"Invalid payment data"},400);if(!audit)return json({error:"Audit reference not found"},404);
  const wallet=String(env.MY_CRYPTO_WALLET||"");if(!/^0x[0-9a-fA-F]{40}$/.test(wallet))return json({error:"MY_CRYPTO_WALLET is not configured correctly"},503);
  const prior=await env.DB.prepare("SELECT tx_hash,audit_id FROM payments WHERE tx_hash=?").bind(txHash.toLowerCase()).first();if(prior&&prior.audit_id!==auditId)return json({error:"Transaction already associated with another audit"},409);
