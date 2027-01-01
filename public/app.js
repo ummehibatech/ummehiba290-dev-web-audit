@@ -205,3 +205,58 @@ $("verify").addEventListener("click", async () => {
     button.disabled = false;
   }
 });
+
+
+// Senior Engineering Advisory Terminal
+const advisoryForm = $("advisory-form");
+if (advisoryForm) {
+  const questionField = $("advisory-question");
+  const submitButton = $("advisory-submit");
+  const status = $("advisory-status");
+  const answer = $("advisory-answer");
+  const count = $("advisory-count");
+  questionField.addEventListener("input", () => {
+    count.textContent = questionField.value.length + " / 500";
+  });
+  document.querySelectorAll(".advisory-prompt").forEach(chip => {
+    chip.addEventListener("click", () => {
+      questionField.value = chip.textContent.trim();
+      count.textContent = questionField.value.length + " / 500";
+      questionField.focus();
+    });
+  });
+  advisoryForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const question = questionField.value.trim();
+    if (!question || question.length > 500) {
+      status.textContent = "Enter a question between 1 and 500 characters.";
+      answer.textContent = "_";
+      return;
+    }
+    submitButton.disabled = true;
+    submitButton.textContent = "Consulting senior advisory…";
+    status.textContent = "Processing technical inquiry · awaiting response";
+    answer.textContent = "Analysing architecture, performance constraints and engineering options…";
+    answer.classList.add("opacity-70");
+    try {
+      const response = await fetch("/api/ask-advisory", {
+        method: "POST",
+        headers: {"content-type":"application/json"},
+        body: JSON.stringify({question})
+      });
+      const data = await response.json();
+      if (!response.ok || data.success !== true || typeof data.answer !== "string") {
+        throw new Error(data.error || "Advisory service is temporarily unavailable.");
+      }
+      answer.textContent = data.answer;
+      status.textContent = "Response received · advisory channel online";
+    } catch (error) {
+      answer.textContent = "The advisory channel could not complete this request. Please retry shortly.";
+      status.textContent = error.message || "Connection interrupted.";
+    } finally {
+      answer.classList.remove("opacity-70");
+      submitButton.disabled = false;
+      submitButton.textContent = "Inquire Senior Advisory →";
+    }
+  });
+}
