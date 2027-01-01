@@ -45,6 +45,8 @@ The Worker bootstraps its required tables with `ensureD1Schema` on API requests.
 Configure Worker secrets:
 
 - `CRON_SECRET` — protects `POST /api/cron`, `POST /api/outreach/run` and `POST /api/prospects/import`.
+- `OUTREACH_ENABLED` — live email dispatch kill switch; defaults to `false`. Set to `true` only after explicit owner approval and controlled validation.
+- `LIVE_FULFILLMENT_ENABLED` — payment verification and paid-package fulfilment kill switch; defaults to `false`. Set to `true` only after explicit owner approval and controlled validation.
 - `INBOUND_WEBHOOK_SECRET` — protects `POST /api/inbound/reply`.
 - `GEMINI_API_KEY` — Gemini API key.
 - `RESEND_API_KEY` — outbound email provider key.
@@ -61,7 +63,7 @@ Configure repository secrets:
 - `ORCHESTRATOR_URL` — HTTPS Worker base URL, not the Pages URL.
 - `CRON_SECRET` — same value as the Worker secret.
 
-The active workflow schedule is `0 */2 * * *` (12 scheduled invocations per UTC day). The D1-backed daily guard allows at most 12 orchestration runs per UTC day; manual workflow dispatches also consume a slot. GitHub may delay scheduled jobs during platform load.
+Automatic GitHub Actions scheduling is disabled as a safety measure. The workflow is manual-dispatch only, and the Worker rejects dispatch unless `OUTREACH_ENABLED=true`. The D1-backed daily guard remains a secondary limit, not a substitute for the feature flag.
 
 ## Public routes
 
@@ -89,7 +91,7 @@ Operational routes `POST /api/cron`, `POST /api/outreach/run` and `POST /api/pro
 
 ## Payment and self-serve delivery
 
-The checkout verifies a BSC BEP-20 USDT transfer against:
+Live payment verification and paid fulfilment are disabled by default via `LIVE_FULFILLMENT_ENABLED=false`. Do not enable this flag until the receiver, provider-side verification, order isolation, receipt, delivery and recovery paths have passed owner-approved controlled tests. When enabled, the checkout verifies a BSC BEP-20 USDT transfer against:
 
 - BSC chain ID 56.
 - USDT contract `0x55d398326f99059fF775485246999027B3197955`.
