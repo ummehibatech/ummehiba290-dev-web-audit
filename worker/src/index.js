@@ -84,6 +84,34 @@ async function gemini(env,prompt){
  if(!generated)throw Error("Gemini response did not contain generated text");
  return generated;
 }
+
+const advisoryCors={"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"content-type","access-control-max-age":"86400","vary":"Origin"};
+function advisoryJson(payload,status=200){return new Response(JSON.stringify(payload),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...advisoryCors}})}
+async function askAdvisory(req,env){
+ let body;
+ try{body=await req.json()}catch{return advisoryJson({success:false,error:"A valid JSON request body is required."},400)}
+ const question=typeof body?.question==="string"?body.question.trim():"";
+ if(!question||question.length>500)return advisoryJson({success:false,error:"Question must contain between 1 and 500 characters."},400);
+ const fallback=()=>{
+  const q=question.toLowerCase();
+  if(/checkout|conversion|4g|mobile/.test(q))return "Instrument the complete mobile checkout with real-user monitoring, then correlate INP, LCP, JavaScript long tasks and network waterfall data on constrained 4G profiles. Prioritise server response time, third-party script isolation, responsive media and payment-step resilience; validate changes with controlled conversion experiments rather than Lighthouse scores alone.";
+  if(/inp|interaction to next paint|ranking|google/.test(q))return "INP is a Core Web Vital assessed from field interactions, so slow event handlers, main-thread contention and expensive rendering can materially degrade user experience signals. Profile representative journeys, break up long tasks, defer non-critical execution and verify the 75th-percentile field distribution; rankings remain multi-factorial and no single metric guarantees position.";
+  if(/wordpress|shopify|pagespeed|rebuild/.test(q))return "A full rebuild is not a prerequisite for a 95+ Lighthouse mobile score, but the achievable ceiling depends on theme architecture, app/plugin overhead, hosting and third-party execution. Establish a reproducible baseline, remove or defer non-critical payloads, optimise image delivery and fonts, then validate checkout and analytics in staging before production rollout.";
+  return "Begin with reproducible field and lab measurements, then isolate the dominant constraint across server response, critical rendering, JavaScript execution and data-layer dependencies. Select the smallest reversible intervention, validate it against real-user telemetry and business-critical journeys, and promote only after staging evidence confirms stability.";
+ };
+ let answer=fallback();
+ try{
+  if(env.GEMINI_API_KEY){
+   const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:"You are the Senior Technical Director at Umme Hiba & Partners, an elite London digital systems and web performance advisory firm (71-75 Shelton Street, Covent Garden, London). Answer the client's website/speed/architecture question in 2-3 precise, authoritative, highly technical British engineering sentences. No fluff, no generic AI tone, no greetings or signoffs."}]},contents:[{role:"user",parts:[{text:question}]}],generationConfig:{temperature:0.25,maxOutputTokens:240}}),signal:AbortSignal.timeout(12000)});
+   if(!response.ok)throw Error("Gemini HTTP "+response.status);
+   const data=await response.json();
+   const generated=data?.candidates?.[0]?.content?.parts?.map(p=>typeof p?.text==="string"?p.text:"").join("").trim();
+   if(generated)answer=generated;
+  }
+ }catch(error){/* Deterministic advisory fallback intentionally keeps this public endpoint available. */}
+ return advisoryJson({success:true,answer});
+}
+
 async function notifyCEO(env,runNo,status,targets,sent){
  const revenue=await env.DB.prepare("SELECT COALESCE(SUM(CAST(amount AS REAL)),0) AS total FROM payments WHERE date(created_at)=date('now') AND status='confirmed'").first();
  const targetLines=(targets||[]).slice(0,8).map(x=>String(x.domain||"unknown")+" — "+(x.score??"N/A")+"/100").join("\n")||"No eligible targets this run";
@@ -208,6 +236,10 @@ export default {async fetch(req,env){
   if(u.pathname==="/"&&req.method==="GET"){
    const site=String(env.SITE_URL||"https://audit.ummehibatech.workers.dev").replace(/\/$/,"");
    return Response.redirect(site+"/",302);
+  }
+  if(u.pathname==="/api/ask-advisory"){
+   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:advisoryCors});
+   if(req.method==="POST")return await askAdvisory(req,env);
   }
   await ensureD1Schema(env);
   if(u.pathname==="/api/health"&&req.method==="GET"){
