@@ -9,6 +9,8 @@ database_name = "ummehiba-web-audit"
 database_id = "72403ca3-3ff7-47b1-805a-a791ab2719eb"
 
 [vars]
+OUTREACH_ENABLED = "false"
+LIVE_FULFILLMENT_ENABLED = "false"
 PRICE_USD = "199"
 GEMINI_MODEL = "gemini-1.5-flash"
 OUTREACH_BRAND = "Umme Hiba Tech"
